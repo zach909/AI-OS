@@ -75,11 +75,11 @@ The aim is to turn each piece into an expert with the Extension Builder from
 
 | Router | New requests routed correctly |
 |---|---|
-| Extension Builder network (my-ai at `df41d68`), best of six setups | 6 / 30 |
+| Extension Builder network (my-ai at `df41d68`), six setups | 3 to 7 / 30 |
 | Local model, no examples | 17 / 30 |
 | Local model, shown the training phrases (used now) | 28 / 30 |
 
-The builder's best setup recalled only 36 of 60 phrases it was trained on, so AI-OS does not use it
+Training starts from random values, so runs differ. The builder's best setup recalled only 36 of 60 phrases it was trained on, so AI-OS does not use it
 yet. Re-run this when the builder improves (first run `node scripts/build-backend.mjs` in my-ai):
 
 ```bash
