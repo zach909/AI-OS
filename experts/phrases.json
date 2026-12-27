@@ -1,0 +1,127 @@
+[
+ {
+  "name": "files",
+  "train": [
+   "show me my files",
+   "open shopping.txt",
+   "delete the old notes",
+   "add milk to my shopping list",
+   "save this as ideas.txt",
+   "what is in budget.txt",
+   "rename my list",
+   "remove that file",
+   "put eggs on the list",
+   "read my diary",
+   "list everything I saved",
+   "make a to-do list file"
+  ],
+  "held_out": [
+   "whats on my grocery list",
+   "get rid of draft.txt",
+   "can you pull up the recipe I kept",
+   "stick bananas onto the shopping list",
+   "which documents do I have",
+   "erase yesterdays memo"
+  ]
+ },
+ {
+  "name": "writer",
+  "train": [
+   "write a letter to my landlord",
+   "help me draft an email",
+   "write a poem about rain",
+   "make this sound more polite",
+   "write a story about a fox",
+   "summarize this paragraph",
+   "fix my spelling",
+   "compose a birthday message",
+   "write a cover letter",
+   "rewrite that shorter",
+   "give me a speech for the wedding",
+   "translate this into french"
+  ],
+  "held_out": [
+   "can you pen a thank you note",
+   "tidy up the grammar here",
+   "I need a complaint to the bank",
+   "make up a tale about a robot",
+   "shorten what I just said",
+   "draft an apology to my boss"
+  ]
+ },
+ {
+  "name": "apps",
+  "train": [
+   "open a calculator",
+   "let's play a game",
+   "start a timer",
+   "run a text adventure",
+   "play tic tac toe",
+   "make me a paint program",
+   "open a music player",
+   "give me a calendar app",
+   "play hangman",
+   "start a chess game",
+   "I want a to do app",
+   "simulate a terminal"
+  ],
+  "held_out": [
+   "can we do a round of battleship",
+   "bring up a stopwatch",
+   "I feel like playing snake",
+   "launch a flashcard program",
+   "pretend you are a vending machine",
+   "show me a clock face app"
+  ]
+ },
+ {
+  "name": "math",
+  "train": [
+   "what is 12 times 7",
+   "calculate 15 percent of 80",
+   "solve x plus 4 equals 9",
+   "add up these numbers",
+   "what is the square root of 144",
+   "convert 5 miles to km",
+   "how much is 300 divided by 8",
+   "what is 2 to the power of 10",
+   "average of 3 5 and 10",
+   "split a 90 dollar bill three ways",
+   "how many minutes in a week",
+   "multiply 45 by 19"
+  ],
+  "held_out": [
+   "whats 18 plus 27",
+   "work out a 20 percent tip on 46",
+   "how many seconds are in a day",
+   "find y if 3y is 21",
+   "change 100 fahrenheit to celsius",
+   "what do 7 and 8 make together"
+  ]
+ },
+ {
+  "name": "system",
+  "train": [
+   "how much memory is free",
+   "is my computer secure",
+   "what apps are installed",
+   "show the audit log",
+   "what time is it",
+   "check the battery",
+   "am I connected to the network",
+   "run a security check",
+   "who has been using my permissions",
+   "how is the system doing",
+   "what is the cpu load",
+   "what day is it today"
+  ],
+  "held_out": [
+   "is anyone breaking into my machine",
+   "how full is the ram",
+   "tell me the current date",
+   "list the programs on this computer",
+   "are we online",
+   "anything suspicious in the logs"
+  ]
+ }
+]
