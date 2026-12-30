@@ -1,0 +1,57 @@
+{
+ "tic-tac-toe": {
+  "from": "KOS",
+  "keys": 4000,
+  "rightGivenRealScreen": 3996,
+  "rightAlone": 3934,
+  "nothingChanges": 356,
+  "unseen": 1139,
+  "unseenRight": 1135
+ },
+ "mahjong": {
+  "from": "KOS",
+  "keys": 10000,
+  "rightGivenRealScreen": 9972,
+  "rightAlone": 9453,
+  "nothingChanges": 62,
+  "unseen": 346,
+  "unseenRight": 320
+ },
+ "home": {
+  "from": "AI-OS",
+  "keys": 9000,
+  "rightAlone": 9000,
+  "sessions": 60,
+  "perfectSessions": 60
+ },
+ "reader": {
+  "from": "AI-OS",
+  "phrases": 75,
+  "right": 74,
+  "wrongApp": 1,
+  "saidUnsure": 0
+ },
+ "files": {
+  "from": "AI-OS",
+  "keys": 9000,
+  "rightAlone": 9000,
+  "sessions": 60,
+  "perfectSessions": 60
+ },
+ "sudoku": {
+  "from": "KOS",
+  "keys": 10000,
+  "rightGivenRealScreen": 9951,
+  "rightAlone": 7400,
+  "nothingChanges": 434,
+  "unseen": 9407,
+  "unseenRight": 9371
+ },
+ "notes": {
+  "from": "AI-OS",
+  "keys": 9000,
+  "rightAlone": 9000,
+  "sessions": 60,
+  "perfectSessions": 60
+ }
+}
