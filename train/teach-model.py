@@ -7,6 +7,7 @@ LESSONS is what train/lessons.mjs wrote. Needs PyTorch (only for teaching; the r
     the whole screen + those pieces + key + key before  ->  two wide layers: what is going on (which app, whose turn, which puzzle)
     for every place: the 9 places around it + the key + where it is + what is going on  ->  one narrow layer, the same for all places
         ->  stay, move in from left / right / above / below, be the typed letter, or be written: then it says which character
+    what is going on  ->  what to do next (wait, press a key itself, or ask the storage), about which part of the screen, and which buttons fit
 
 The narrow layer hears what is going on, so one place can follow a different rule in each app. That is what lets one model be them all.
 """
@@ -27,7 +28,7 @@ WAYS = 7                                  # keep, left, right, above, below, key
 
 
 class Model(nn.Module):
-    def __init__(self, chars, keys, wide=512, narrow=112, place=40, read=160):
+    def __init__(self, chars, keys, buttons, wide=512, narrow=112, place=40, read=160):
         super().__init__()
         self.dims = dict(wide=wide, narrow=narrow, place=place, read=read)
         self.chars, self.keys = chars, keys
@@ -46,6 +47,9 @@ class Model(nn.Module):
         self.out = small(narrow, WAYS + chars, k=0.05)
         self.bo = nn.Parameter(torch.zeros(WAYS + chars))
         self.bo.data[0] = 4.0
+        self.act, self.ba = small(wide, keys, k=0.01), nn.Parameter(torch.zeros(keys))
+        self.part, self.bp = small(wide, 4 * COLS, k=0.01), nn.Parameter(torch.zeros(4 * COLS))
+        self.offer, self.bf = small(wide, buttons, k=0.01), nn.Parameter(torch.zeros(buttons))
 
     def think(self, x, key, last):
         chars, F = len(self.code), nn.functional
@@ -77,8 +81,8 @@ def sources(x, b, c, typed):
     return torch.stack([x[b, c], pick(col > 0, -1), pick(col < COLS - 1, 1), pick(row > 0, -COLS), pick(row < ROWS - 1, COLS), typed[b]], 1)
 
 
-def loss_of(model, x, y, key, last, typed, share):
-    z = model.think(x, key, last)
+def loss_of(model, x, y, key, last, typed, act, part, offer, share):
+    z, F = model.think(x, key, last), nn.functional
     changed = x != y
     take = changed | (torch.rand(x.shape) < share)
     b, c = take.nonzero(as_tuple=True)
@@ -88,7 +92,20 @@ def loss_of(model, x, y, key, last, typed, share):
     written = w[:, 6:] + s[:, WAYS:].log_softmax(1).gather(1, want[:, None])
     good = torch.cat([torch.where(src == want[:, None], w[:, :6], torch.tensor(-1e9)), written], 1).logsumexp(1)
     many = 3 * (60 / changed.sum(1).clamp(min=60))               # a whole new screen is one lesson, not five hundred
-    return -(good * torch.where(changed[b, c], many[b], 1 / share)).sum() / len(x)
+    drawn = -(good * torch.where(changed[b, c], many[b], 1 / share)).sum() / len(x)
+    does = F.cross_entropy(z @ model.act + model.ba, act, reduction="sum") * 4
+    has = part[:, 0] < 255
+    if has.any(): does = does + F.cross_entropy((z[has] @ model.part + model.bp).view(-1, COLS), part[has].flatten(), reduction="sum") * 3
+    does = does + F.binary_cross_entropy_with_logits(z @ model.offer + model.bf, offer.float(), reduction="sum") * 0.3
+    return drawn + does / len(x)
+
+
+@torch.no_grad()
+def right_of(model, x, y, key, last, typed, act, part, offer):
+    """For every lesson: is all of it right, the screen, the act, its part and the buttons?"""
+    z, has = model.think(x, key, last), part[:, 0] < 255
+    ok = (step(model, x, key, last, typed) == y).all(1) & ((z @ model.act + model.ba).argmax(1) == act) & (((z @ model.offer + model.bf) > 0) == (offer > 0)).all(1)
+    return ok & (~has | ((z @ model.part + model.bp).view(-1, 4, COLS).argmax(2) == part).all(1))
 
 
 @torch.no_grad()
@@ -113,9 +130,26 @@ def save(model, head, path):
         scale = np.maximum(np.abs(flat).max(1), 1e-12) / 127
         parts.append(dict(name=name, shape=list(w.shape)))
         blob += [scale.astype("<f4").tobytes(), np.round(flat / scale[:, None]).astype(np.int8).tobytes()]
-    line = json.dumps(dict(version=2, span=SPAN, **model.dims, near=NEAR, chars=head["chars"], keys=head["keys"], uses=head["uses"], parts=parts), ensure_ascii=False)
+    line = json.dumps(dict(version=3, span=SPAN, **model.dims, near=NEAR, chars=head["chars"], keys=head["keys"], buttons=head["buttons"], cursor=head["cursor"], parts=parts), ensure_ascii=False)
     with open(path, "wb") as f:
         f.write(line.encode() + b"\n" + b"".join(blob))
+
+
+def take_over(model, was, chars, keys):
+    """Go on from a model that knew other keys or characters: what both know is kept, row by row."""
+    rows = {"key1": keys, "last1": keys, "turn": keys, "key2": keys, "keyn": keys}
+    assert was["chars"] == chars
+    with torch.no_grad():
+        for name, w in model.named_parameters():
+            old = was["model"].get(name)
+            if name in rows:
+                for i, k in enumerate(keys):
+                    if k in was["keys"]: w[i] = old[was["keys"].index(k)]
+            elif name in ("act", "ba") and old is not None:
+                for i, k in enumerate(keys):
+                    if k in was["keys"]: w[..., i] = old[..., was["keys"].index(k)]
+            elif old is not None and old.shape == w.shape: w.copy_(old)
+            else: print("new:", name)
 
 
 def main():
@@ -129,27 +163,30 @@ def main():
     torch.manual_seed(1); torch.set_flush_denormal(True)               # numbers next to nothing make a processor crawl
     head = json.load(open(f"{a.lessons}/lessons.json"))
     before, nxt = (np.memmap(f"{a.lessons}/{n}", np.uint8, "r").reshape(-1, CELLS) for n in ("before", "next"))
-    key, last = (np.fromfile(f"{a.lessons}/{n}", np.uint8) for n in ("key", "last"))
+    key, last, act = (np.fromfile(f"{a.lessons}/{n}", np.uint8) for n in ("key", "last", "act"))
+    part, offer = (np.fromfile(f"{a.lessons}/{n}", np.uint8).reshape(len(key), -1) for n in ("part", "buttons"))
     chars, keys = head["chars"], head["keys"]
     typed_of = np.array([chars.index(k) if len(k) == 1 else -1 for k in keys])
     kinds, at = {}, 0
     for k, n in head["counts"].items():
         kinds[k] = (at, at + n - 200); at += n                # the last 200 of each kind are only for looking how it goes
-    want = {"notes": 0.25, "files": 0.11, "home": 0.05, "open": 0.04, "then": 0.02, "go": 0.08, "tic-tac-toe": 0.15, "mahjong": 0.14, "sudoku": 0.16}
+    want = {"notes": 0.24, "files": 0.13, "home": 0.09, "open": 0.05, "go": 0.08, "extra": 0.06, "tic-tac-toe": 0.12, "mahjong": 0.12, "sudoku": 0.13}
     want.update((k, float(v)) for k, v in (x.split("=") for x in a.more))
     names = list(kinds)
+    game, none = np.array([k in ("tic-tac-toe", "mahjong", "sudoku") for k in names]), keys.index("none")      # in a game the key before may be anything
     share = np.array([want[k] for k in names]); share /= share.sum()
-    model = Model(len(chars), len(keys), a.wide, a.narrow)
+    model = Model(len(chars), len(keys), len(head["buttons"]), a.wide, a.narrow)
     print("weights", sum(p.numel() for p in model.parameters()), flush=True)
     opt = torch.optim.Adam(model.parameters(), lr=a.rate, betas=(0.9, 0.99), eps=1e-7, fused=True)
     if a.resume:
-        was = torch.load(a.resume); model.load_state_dict(was["model"] if "model" in was else was)
-        if "opt" in was: opt.load_state_dict(was["opt"])
+        was = torch.load(a.resume)
+        if was["keys"] == keys and was["chars"] == chars and "act" in was["model"]: model.load_state_dict(was["model"]); opt.load_state_dict(was["opt"])
+        else: take_over(model, was, chars, keys)
     dice = np.random.default_rng(3 + int(time.time()) * bool(a.resume))
 
     def get(ids):
         t = lambda v: torch.from_numpy(np.asarray(v).astype(np.int64))
-        return t(before[ids]), t(nxt[ids]), t(key[ids]), t(last[ids]), t(typed_of[key[ids]])
+        return t(before[ids]), t(nxt[ids]), t(key[ids]), t(last[ids]), t(typed_of[key[ids]]), t(act[ids]), t(part[ids]), t(offer[ids])
 
     began = told = time.time(); n = seen = 0; run = 0.0; end = began + a.minutes * 60
     while time.time() < end:
@@ -157,9 +194,9 @@ def main():
         for g in opt.param_groups: g["lr"] = a.rate * min(1, (n + 1) / 300) * max(0.02, math.cos(done * math.pi / 2))
         k = dice.choice(len(names), a.batch, p=share)
         ids = np.array([dice.integers(*kinds[names[i]]) for i in k])
-        x, y, ke, la, ty = get(ids)
-        la = torch.where(torch.rand(len(la)) < 0.3, 0, la)
-        loss = loss_of(model, x, y, ke, la, ty, a.share)
+        x, y, ke, la, *rest = get(ids)
+        la = torch.where((torch.rand(len(la)) < 0.3) & torch.from_numpy(game[k]), torch.where(torch.rand(len(la)) < 0.8, 0, none), la)
+        loss = loss_of(model, x, y, ke, la, *rest, a.share)
         opt.zero_grad(); loss.backward()
         nn.utils.clip_grad_norm_(model.parameters(), 5.0)
         opt.step(); n += 1; run += loss.item()
@@ -167,10 +204,10 @@ def main():
             told = time.time(); right = {}
             for name in names:
                 ids = np.arange(kinds[name][1], kinds[name][1] + 200)
-                x, y, ke, la, ty = get(ids)
-                right[name] = int(sum((step(model, x[i:i + 25], ke[i:i + 25], la[i:i + 25], ty[i:i + 25]) == y[i:i + 25]).all(1).sum() for i in range(0, 200, 25)))
+                all_ = get(ids)
+                right[name] = int(sum(right_of(model, *(v[i:i + 25] for v in all_)).sum() for i in range(0, 200, 25)))
             print(f"{(told - began) / 60:.1f} min, {n * a.batch} lessons, loss {run / max(1, n - seen):.3f}, right of 200:", right, flush=True)
-            torch.save({"model": model.state_dict(), "opt": opt.state_dict()}, a.out + ".pt"); save(model, head, a.out); run, seen = 0.0, n
+            torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "keys": keys, "chars": chars}, a.out + ".pt"); save(model, head, a.out); run, seen = 0.0, n
     print("done", flush=True)
 
 

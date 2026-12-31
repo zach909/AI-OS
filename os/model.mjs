@@ -6,9 +6,12 @@
  *   the whole screen + those pieces + key + key before  ->  two wide layers: what is going on
  *   every place: the places around it + the key + where it is + what is going on  ->  one narrow layer
  *       ->  stay, move in from left / right / above / below, be the typed letter, or be a character it writes itself
+ *   what is going on  ->  what to do next, about which part of the screen, and which buttons fit
  *
  * This file only runs it, in a browser or in node. train/teach-model.py teaches it.
  */
+import { PLACES } from './places.mjs';
+
 export const COLS = 80, ROWS = 23, CELLS = COLS * ROWS;
 const WAYS = 7, KEY = 5, WRITE = 6;
 
@@ -16,8 +19,8 @@ export class Model {
   /** From the bytes of ais/ai-os.model: a line of JSON, then the weights as 8-bit whole numbers, each row with its own scale. */
   constructor(bytes) {
     const nl = bytes.indexOf(10), head = JSON.parse(new TextDecoder().decode(bytes.subarray(0, nl)));
-    if (head.version !== 2) throw new Error('this model was made by another version');
-    Object.assign(this, { H: head.wide, L: head.narrow, P: head.place, R: head.read, span: head.span, near: head.near, chars: head.chars, uses: head.uses ?? {} });
+    if (head.version !== 3) throw new Error('this model was made by another version');
+    Object.assign(this, { H: head.wide, L: head.narrow, P: head.place, R: head.read, span: head.span, near: head.near, chars: head.chars, keys: head.keys, buttons: head.buttons, cursor: head.cursor });
     this.charAt = new Map(head.chars.map((c, i) => [c, i])); this.keyAt = new Map(head.keys.map((k, i) => [k, i]));
     this.w = {}; this.size = 0;
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -29,14 +32,32 @@ export class Model {
       at += rows * 4 + n; this.size += n;
     }
     this.bits = this.w.see.length / this.H / CELLS;
-    // What was worked out for the last screen, place by place: most of a screen stays, and only what changed is looked at again.
-    this.pad = new Uint8Array(CELLS + 2 * (COLS + 1)); this.pieces = new Float32Array(ROWS * this.R); this.around = new Float32Array(CELLS * this.L);
+    this.engine();
+    // What was worked out for the last screen: most of a screen stays, and only what changed is looked at again.
+    this.pad = new Uint8Array(CELLS + 2 * (COLS + 1)); this.pieces = new Float32Array(ROWS * this.R); this.saw = Float32Array.from(this.w.b1);
     for (let y = 0; y < ROWS; y++) this.readRow(y);
     for (let c = 0; c < CELLS; c++) this.lookAround(c);
   }
+  /** Room for the numbers of all places, and the function that works them out: in WebAssembly, or in JavaScript where that is not allowed. */
+  engine() {
+    const { L, P, w } = this, sizes = { all: L, around: CELLS * L, where: CELLS * P, tell: P * L, ways: L * 8, bias: 8, n: CELLS * L, s: CELLS * 8 }, at = {}, base = 65536 * 2;
+    let end = base;
+    for (const k in sizes) { at[k] = end; end += (sizes[k] * 4 + 15) & ~15; }
+    let memory;
+    try {
+      if (L % 16) throw 0;
+      memory = new WebAssembly.Memory({ initial: Math.ceil(end / 65536) });
+      const run = new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(atob(PLACES), (c) => c.charCodeAt(0))), { env: { memory } }).exports.places;
+      this.places = () => run(CELLS, L, P, at.all, at.around, at.where, at.tell, at.ways, at.bias, at.n, at.s);
+    } catch { memory = { buffer: new ArrayBuffer(end) }; this.places = () => placesInScript(L, P, this.m); }
+    this.m = {};
+    for (const k in sizes) this.m[k] = new Float32Array(memory.buffer, at[k], sizes[k]);
+    this.m.where.set(w.where);
+    for (let a = 0; a < WAYS; a++) { this.m.bias[a] = w.bo[a]; for (let j = 0; j < L; j++) this.m.ways[j * 8 + a] = w.out[j * (WAYS + this.chars.length) + a]; }
+  }
   /** The pieces of words in one row, wherever they stand. */
   readRow(y) {
-    const { R, w, pad, span } = this, C = this.chars.length, found = new Float32Array(R), read = this.pieces.subarray(y * R, (y + 1) * R).fill(0);
+    const { H, R, w, pad, span, saw } = this, C = this.chars.length, found = new Float32Array(R), read = new Float32Array(R);
     for (let x = 0; x < COLS; x++) {
       found.set(w.br); let used = false;
       for (let d = 0; d < span; d++) {
@@ -46,16 +67,24 @@ export class Model {
       }
       if (used) for (let j = 0; j < R; j++) if (found[j] > read[j]) read[j] = found[j];
     }
+    for (let i = 0, at = y * R; i < R; i++, at++) {
+      const v = read[i] - this.pieces[at];
+      if (v) { this.pieces[at] = read[i]; for (let j = 0, q = at * H; j < H; j++, q++) saw[j] += v * w.pieces[q]; }
+    }
   }
   /** What stands in a place and in the eight around it. */
   lookAround(c) {
-    const { L, w, pad, near, around } = this, C = this.chars.length, at = c * L;
+    const { L, w, pad, near, m: { around } } = this, C = this.chars.length, at = c * L;
     for (let j = 0; j < L; j++) around[at + j] = w.spot[at + j] + w.bn[j];
     for (let d = 0; d < near.length; d++) for (let j = 0, q = (d * C + pad[c + COLS + 1 + near[d]]) * L; j < L; j++, q++) around[at + j] += w.near[q];
   }
   look(cells) {
-    const { pad, near } = this, rows = new Set(), places = new Set();
+    const { H, bits, w, pad, near, saw } = this, rows = new Set(), places = new Set();
     for (let c = 0; c < CELLS; c++) if (cells[c] !== pad[c + COLS + 1]) {
+      for (let was = pad[c + COLS + 1], b = 0; b < bits; b++) {
+        const v = ((cells[c] >> b) & 1) - ((was >> b) & 1);
+        if (v) for (let j = 0, q = (c * bits + b) * H; j < H; j++, q++) saw[j] += v * w.see[q];
+      }
       pad[c + COLS + 1] = cells[c]; rows.add(Math.floor(c / COLS));
       for (const d of near) if (c - d >= 0 && c - d < CELLS) places.add(c - d);
     }
@@ -63,8 +92,6 @@ export class Model {
     for (const c of places) this.lookAround(c);
   }
 
-  /** Was it taught what this key does in this app? */
-  knows(app, key) { return key.startsWith('open-') || key === 'then' || (this.uses[app] ?? []).includes(key); }
 
   // A screen inside the model is one number for each place: which character. 0 is empty.
   toCells(rows) {
@@ -75,35 +102,32 @@ export class Model {
   toRows(cells) { return Array.from({ length: ROWS }, (_, y) => { let s = ''; for (let x = 0; x < COLS; x++) s += this.chars[cells[y * COLS + x]]; return s.trimEnd(); }); }
 
   /** What is going on: the two wide layers. */
-  think(cells, k, l) {
-    const { H, bits, w } = this, a = new Float32Array(H), z = new Float32Array(H);
-    for (let j = 0; j < H; j++) a[j] = w.b1[j] + w.key1[k * H + j] + w.last1[l * H + j];
-    for (let i = 0; i < CELLS; i++) for (let v = cells[i], b = 0; v; v >>= 1, b++) if (v & 1) for (let j = 0, q = (i * bits + b) * H; j < H; j++, q++) a[j] += w.see[q];
-    for (let i = 0; i < this.pieces.length; i++) if (this.pieces[i] > 0) for (let j = 0, q = i * H, v = this.pieces[i]; j < H; j++, q++) a[j] += v * w.pieces[q];
+  think(k, l) {
+    const { H, w, saw } = this, a = new Float32Array(H), z = new Float32Array(H);
+    for (let j = 0; j < H; j++) a[j] = saw[j] + w.key1[k * H + j] + w.last1[l * H + j];
     for (let i = 0; i < H; i++) if (a[i] > 0) for (let j = 0, q = i * H, v = a[i]; j < H; j++, q++) z[j] += v * w.mix[q];
     for (let j = 0; j < H; j++) z[j] = Math.max(0, z[j] * (1 + w.turn[k * H + j]) + w.key2[k * H + j] + w.b2[j]);
     return z;
   }
 
-  /** The next screen. */
+  /** One key: { cells: the next screen, act: what to do next, part: [first row, first column, last row, row of the name], buttons }. */
   next(cells, key, last = '') {
-    const { H, L, P, w, around, chars } = this, k = this.keyAt.get(key), l = this.keyAt.get(last) ?? 0, C = chars.length;
-    if (k === undefined) return cells;                                // a key it was never taught
+    const { H, L, P, w, m, chars } = this, k = this.keyAt.get(key), l = this.keyAt.get(last) ?? 0, C = chars.length, o = WAYS + C;
+    if (k === undefined) return { cells, act: '', part: null, buttons: this.offered ?? [] };      // a key it does not know
     this.look(cells);
-    const typed = key.length === 1 ? this.charAt.get(key) ?? -1 : -1, z = this.think(cells, k, l), out = Uint8Array.from(cells);
-    const all = new Float32Array(L), ask = new Float32Array(P), n = new Float32Array(L), s = new Float32Array(WAYS), o = WAYS + C;
-    for (let j = 0; j < L; j++) all[j] = w.keyn[k * L + j];
-    for (let i = 0; i < H; i++) if (z[i] > 0) { for (let j = 0; j < L; j++) all[j] += z[i] * w.know[i * L + j]; for (let j = 0; j < P; j++) ask[j] += z[i] * w.ask[i * P + j]; }
-    const tell = new Float32Array(P * L);
-    for (let p = 0; p < P; p++) for (let j = 0; j < L; j++) tell[p * L + j] = ask[p] * w.tell[p * L + j];
+    const typed = key.length === 1 ? this.charAt.get(key) ?? -1 : -1, z = this.think(k, l), out = Uint8Array.from(cells), ask = new Float32Array(P), s = new Float32Array(WAYS);
+    for (let j = 0; j < L; j++) m.all[j] = w.keyn[k * L + j];
+    for (let i = 0; i < H; i++) if (z[i] > 0) { for (let j = 0; j < L; j++) m.all[j] += z[i] * w.know[i * L + j]; for (let j = 0; j < P; j++) ask[j] += z[i] * w.ask[i * P + j]; }
+    for (let p = 0; p < P; p++) for (let j = 0; j < L; j++) m.tell[p * L + j] = ask[p] * w.tell[p * L + j];
+    this.places();
     for (let c = 0; c < CELLS; c++) {
-      for (let j = 0, q = c * L; j < L; j++, q++) n[j] = all[j] + around[q];
-      for (let p = 0; p < P; p++) { const v = w.where[c * P + p]; for (let j = 0, q = p * L; j < L; j++, q++) n[j] += v * tell[q]; }
-      for (let a = 0; a < WAYS; a++) s[a] = w.bo[a];
-      for (let j = 0; j < L; j++) if (n[j] > 0) for (let a = 0, q = j * o, v = n[j]; a < WAYS; a++, q++) s[a] += v * w.out[q];
+      for (let a = 0; a < WAYS; a++) s[a] = m.s[c * 8 + a];
       if (typed < 0) s[KEY] = -1e9;
+      let others = 0;
+      for (let a = 1; a < WAYS; a++) others += Math.exp(s[a] - s[0]);
+      if (others < 0.999) continue;                                   // it stays: nothing can outvote it
+      const n = m.n.subarray(c * L, (c + 1) * L);
       softmax(s);
-      if (s[0] > 0.5) continue;                                       // it stays: nothing can outvote it
       const v = w.bo.slice(WAYS), x = c % COLS;
       for (let j = 0; j < L; j++) if (n[j] > 0) for (let a = 0, q = j * o + WAYS; a < C; a++, q++) v[a] += n[j] * w.out[q];
       softmax(v);
@@ -112,11 +136,28 @@ export class Model {
       v[x > 0 ? cells[c - 1] : 0] += s[1]; v[x < COLS - 1 ? cells[c + 1] : 0] += s[2];
       v[c >= COLS ? cells[c - COLS] : 0] += s[3]; v[c + COLS < CELLS ? cells[c + COLS] : 0] += s[4];
       if (typed >= 0) v[typed] += s[KEY];
-      let best = 0;
-      for (let a = 1; a < C; a++) if (v[a] > v[best]) best = a;
-      out[c] = best;
+      out[c] = best(v);
     }
-    return out;
+    const part = this.head(z, w.part, w.bp), row = (i) => best(part.subarray(i * COLS, (i + 1) * COLS)), offer = this.head(z, w.offer, w.bf);
+    this.offered = this.buttons.filter((_, i) => offer[i] > 0).map(([label, key]) => ({ label, key }));
+    return { cells: out, act: this.keys[best(this.head(z, w.act, w.ba))], part: [Math.min(row(0), ROWS - 1), row(1), Math.min(row(2), ROWS - 1), Math.min(row(3), ROWS - 1)], buttons: this.offered };
+  }
+  head(z, weights, bias) {
+    const n = bias.length, y = Float32Array.from(bias);
+    for (let i = 0; i < z.length; i++) if (z[i] > 0) for (let j = 0, q = i * n; j < n; j++, q++) y[j] += z[i] * weights[q];
+    return y;
   }
 }
 function softmax(s) { let top = -Infinity, sum = 0; for (const x of s) if (x > top) top = x; for (let i = 0; i < s.length; i++) sum += s[i] = Math.exp(s[i] - top); for (let i = 0; i < s.length; i++) s[i] /= sum; }
+
+function best(v) { let b = 0; for (let i = 1; i < v.length; i++) if (v[i] > v[b]) b = i; return b; }
+/** places.c again, for where WebAssembly is not allowed. */
+function placesInScript(L, P, { all, around, where, tell, ways, bias, n, s }) {
+  for (let c = 0; c < CELLS; c++) {
+    const at = c * L;
+    for (let j = 0; j < L; j++) n[at + j] = all[j] + around[at + j];
+    for (let p = 0; p < P; p++) for (let j = 0, q = p * L, x = where[c * P + p]; j < L; j++, q++) n[at + j] += x * tell[q];
+    for (let a = 0; a < 8; a++) s[c * 8 + a] = bias[a];
+    for (let j = 0; j < L; j++) { const x = n[at + j] = Math.max(0, n[at + j]); if (x) for (let a = 0; a < WAYS; a++) s[c * 8 + a] += x * ways[j * 8 + a]; }
+  }
+}

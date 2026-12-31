@@ -1,63 +1,101 @@
 /**
- * The exam of the one model:  node train/exam-model.mjs ais/ai-os.model --recordings DIR [--part notes] [--sessions 60] [--book ais/exams.json]
- * In every part the model only sees its own drawings. A screen is right when all 1,840 characters are.
+ * The exam of the AI:  node train/exam-model.mjs ais/ai-os.model --recordings DIR [--part notes] [--sessions 60] [--book ais/exams.json]
+ * In every part the AI only sees its own drawings. A screen is right when all 1,840 characters are, and the buttons too.
+ *   home, notes, files  a person's keys go to two whole systems, one with the AI in it and one with the teacher; their screens are compared
+ *   days                the same with everything in one go: asking, writing, keeping, opening, deleting; the storage has to end the same too
+ *   the games           recorded games of the real KOS apps
+ *   phrases             requests that were never taught
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Model } from '../os/model.mjs';
+import { Storage, memoryStore } from '../os/storage.mjs';
+import { System } from '../os/system.mjs';
+import { TeacherMind } from './teacher-mind.mjs';
 import * as teachers from './teachers.mjs';
-import { rng } from './teachers.mjs';
 
 const [file, ...rest] = process.argv.slice(2), opt = (k, d) => { const i = rest.indexOf(`--${k}`); return i < 0 ? d : rest[i + 1]; };
-const model = new Model(new Uint8Array(readFileSync(file))), text = (g) => g.map((x) => x.join('').trimEnd()), empty = model.toCells([]);
-const same = (a, b) => a.every((v, i) => v === b[i]), show = +opt('show', 0), result = {};
+const mind = new Model(new Uint8Array(readFileSync(file))), empty = mind.toCells([]), show = +opt('show', 0), result = {}, { rng, line } = teachers;
+const same = (a, b) => a.every((v, i) => v === b[i]), pick = (r, a) => a[Math.floor(r() * a.length)];
+const ask = { 'tic-tac-toe': 'play tic tac toe', mahjong: 'mahjong', sudoku: 'give me a sudoku' };
 let shown = 0;
 function wrong(part, key, was, got, want) {
   if (shown++ >= show) return;
-  const a = model.toRows(was), b = model.toRows(got), c = model.toRows(want), y = b.findIndex((x, i) => x !== c[i]);
-  console.log(`${part} "${key}" row ${y}\n  was  |${a[y]}\n  drew |${b[y]}\n  want |${c[y]}`);
+  const y = got.findIndex((x, i) => x !== want[i]);
+  console.log(`${part} "${key}" row ${y}\n  was  |${was[y]}\n  drew |${got[y]}\n  want |${want[y]}`);
 }
-const all = { home: 'own', notes: 'own', files: 'own', 'tic-tac-toe': 'game', mahjong: 'game', sudoku: 'game', phrases: 'phrases' };
+const buttons = (os) => os.buttons.map((b) => b.label).join();
+/** Two systems side by side. */
+async function pair(files, means) {
+  const make = (m) => { const map = new Map(files.map((f, i) => [`file-${i}`, { ...f, at: i }])); return { os: new System({ mind: m, storage: new Storage(memoryStore(map)) }), map }; };
+  const ai = make(mind), right = make(new TeacherMind(mind.chars, means));
+  await ai.os.start(); await right.os.start();
+  return { ai, right, held: ({ map }) => [...map].filter(([id]) => !id.startsWith('removed-')).map(([, v]) => `${v.name}\n${v.text}`).sort().join('\n\n') };
+}
+async function press(p, part, key, m) {
+  const was = p.ai.os.rows;
+  await p.right.os.key(key);
+  await p.ai.os.key(key).catch(() => {});
+  const got = p.ai.os.rows, want = p.right.os.rows, ok = got.every((x, i) => x === want[i]) && buttons(p.ai.os) === buttons(p.right.os);
+  m.screens++; if (ok) m.right++; else { if (p.ok !== false) wrong(part, key, was, got, want); p.ok = false; }
+}
 const parts = {
-  own(name) {
+  async own(name) {
     const t = teachers[name], dice = rng(777), m = { screens: 0, right: 0, sessions: +opt('sessions', 60), perfect: 0 };
     for (let s = 0; s < m.sessions; s++) {
-      let rows = s % 2 ? t.scene(dice).rows : t.start.map((x) => [...x]), mine = s % 2 ? model.toCells(text(rows)) : model.next(empty, `open-${name}`), last = '', ok = true;
-      for (let i = 0; i < 150; i++) {
-        const key = t.press(rows, dice), was = mine;
-        rows = t.next(rows, key); mine = model.next(mine, key, last); last = key;
-        const want = model.toCells(text(rows));
-        m.screens++;
-        if (same(mine, want)) m.right++; else { if (ok) wrong(name, key, was, mine, want); ok = false; }
-      }
-      if (ok) m.perfect++;
+      const names = Array.from({ length: Math.floor(dice() * 20) }, (_, i) => ({ name: `${i} ${line(dice, Math.floor(dice() * 50))}`.trim(), text: 'x' })), p = await pair(name === 'files' ? names : []);
+      await press(p, name, `open-${name}`, m);
+      for (let i = 0; i < 150; i++) await press(p, name, t.press(p.right.os.rows.map((row) => [...row.padEnd(80)]), dice), m);
+      if (p.ok !== false) m.perfect++;
     }
     return m;
   },
-  game(name) {
+  async days() {
+    const ask = { notes: 'write a note', files: 'show my files' }, dice = rng(55), m = { screens: 0, right: 0, sessions: +opt('sessions', 60), perfect: 0, storageRight: 0 };
+    for (let s = 0; s < m.sessions; s++) {
+      const p = await pair([], (said) => Object.keys(ask).find((a) => ask[a] === said) ?? 'unsure'), go = async (...keys) => { for (const k of keys) await press(p, 'days', k, m); };
+      for (let i = 0; i < 5; i++) {
+        const app = i === 0 ? 'notes' : pick(dice, ['notes', 'files', 'files']);
+        await go(...ask[app], 'enter');
+        if (app === 'files') await go(...pick(dice, [['enter'], ['down', 'enter'], ['down', 'down', 'up', 'enter'], ['d', 'y'], ['down', 'd', 'n'], ['down', 'd', 'y', 'enter']]));
+        if (p.right.os.rows[0] === 'Notes') for (let l = Math.floor(dice() * 4); l >= 0; l--) await go(...line(dice, Math.floor(dice() * 100)), ...(l ? ['enter'] : []), ...(dice() < 0.3 ? Array(Math.floor(dice() * 40)).fill('backspace') : []));
+        if (dice() < 0.4) await go('ctrl-s');
+        await go(pick(dice, ['escape', 'ctrl-q']));
+      }
+      if (p.held(p.ai) === p.held(p.right)) m.storageRight++;
+      if (p.ok !== false) m.perfect++;
+    }
+    return m;
+  },
+  async game(name) {
+    // Opened as a person does it, from home. (From a blank screen, which nobody can be on, it can draw a stray mark that then stays.)
+    let asked = mind.next(empty, 'open-home', 'start').cells;
+    for (const k of ask[name]) asked = mind.next(asked, k).cells;
+    asked = mind.next(asked, 'go', 'enter').cells;
     const m = { screens: 0, right: 0, sessions: 0, perfect: 0 };
-    for (const line of readFileSync(join(opt('recordings'), `${name}-exam.jsonl`), 'utf8').split('\n').filter(Boolean)) {
-      const s = JSON.parse(line); let mine = model.next(empty, `open-${name}`), last = '', ok = same(mine, model.toCells(s.start));
+    for (const row of readFileSync(join(opt('recordings'), `${name}-exam.jsonl`), 'utf8').split('\n').filter(Boolean)) {
+      const s = JSON.parse(row); let mine = mind.next(asked, `open-${name}`, 'go').cells, last = '', ok = same(mine, mind.toCells(s.start));
       for (const [key, rows] of s.steps) {
-        const was = mine, want = model.toCells(rows); mine = model.next(mine, key, last); last = key;
-        m.screens++; if (same(mine, want)) m.right++; else { if (ok) wrong(name, key, was, mine, want); ok = false; }
+        const was = mine, want = mind.toCells(rows), a = mind.next(mine, key, last); mine = a.cells; last = key;
+        m.screens++; if (same(mine, want) && !a.act) m.right++; else { if (ok) wrong(name, key, mind.toRows(was), mind.toRows(mine), mind.toRows(want)); ok = false; }
       }
       m.sessions++; if (ok) m.perfect++;
     }
     return m;
   },
-  phrases() {
+  async phrases() {
     const { exam } = JSON.parse(readFileSync(new URL('phrases.json', import.meta.url), 'utf8')), m = { phrases: 0, right: 0, misread: [] };
+    const first = Object.fromEntries(Object.keys(exam).filter((a) => a !== 'unsure').map((a) => [mind.toRows(mind.next(empty, `open-${a}`).cells)[0], a]));
     for (const app in exam) for (const p of exam[app]) {
-      let mine = model.next(empty, 'open-home'); for (const c of p) mine = model.next(mine, c);
-      // As os/system.mjs does it: anything but a clean "Opening NAME." counts as: I do not have an app for that.
-      const wrote = model.next(mine, 'go', p.at(-1)), name = /^ *Opening (.+)\.$/.exec(model.toRows(wrote)[6])?.[1], drawn = name && model.next(wrote, 'then', 'go');
-      const got = !Object.hasOwn(all, name ?? '') ? 'unsure' : same(drawn, model.next(empty, `open-${name}`)) ? name : `a broken ${name}`;
+      const { ai: { os } } = await pair([]);
+      for (const k of [...p, 'enter']) await os.key(k);
+      const got = os.rows[0] === 'AI-OS' ? 'unsure' : first[os.rows[0]] ?? 'a broken screen';
       m.phrases++; if (got === app) m.right++; else m.misread.push(`${p}: ${got}`);
     }
     return m;
   },
 };
-for (const name of opt('part') ? [opt('part')] : Object.keys(all)) { result[name] = parts[all[name]](name); console.log(name, JSON.stringify(result[name])); }
+const all = { home: 'own', notes: 'own', files: 'own', days: 'days', 'tic-tac-toe': 'game', mahjong: 'game', sudoku: 'game', phrases: 'phrases' };
+for (const name of opt('part') ? [opt('part')] : Object.keys(all)) { result[name] = await parts[all[name]](name); console.log(name, JSON.stringify(result[name])); }
 const book = opt('book');                                    // where the results are kept, together with those of the other parts
 if (book) writeFileSync(book, JSON.stringify({ ...(existsSync(book) ? JSON.parse(readFileSync(book, 'utf8')) : {}), ...result }, null, 1) + '\n');

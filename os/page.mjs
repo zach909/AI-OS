@@ -1,5 +1,4 @@
 /** The glass and the keys: shows the screen the AI draws and hands it what you press. It decides nothing. */
-import { APPS } from './apps.mjs';
 import { CELLS, Model } from './model.mjs';
 import { Storage, browserStore, memoryStore } from './storage.mjs';
 import { System } from './system.mjs';
@@ -35,7 +34,7 @@ async function findStore() {
 }
 
 // ── drawing ──
-let app = null, waiting = false;
+let offered = '', waiting = false;
 function paint(os) {
   if (waiting) return;                                               // many screens may be drawn between two frames; show the last
   waiting = true;
@@ -43,7 +42,7 @@ function paint(os) {
 }
 let shown = null;
 function show(os) {
-  const rows = os.rows, was = shown?.name === os.name ? shown.rows : null;
+  const rows = os.rows, was = shown?.[0] === rows[0] ? shown : null;       // under a new title everything is new
   let fresh = 0;
   screen.replaceChildren(...rows.map((row, y) => {
     const div = document.createElement('div'), old = [...(was?.[y] ?? row)];
@@ -53,28 +52,26 @@ function show(os) {
     end();
     return div;
   }));
-  shown = { name: os.name, rows };
-  if (app !== os.name) {
-    app = os.name;
-    const { keys } = APPS[app];
-    $('keys').replaceChildren(...[...keys, ...(app === 'notes' || APPS[app].resumes ? [['Start over', 'over']] : []), ...(app === 'home' ? [] : [['Home', 'ctrl-q']])].map(([label, key]) => {
+  shown = rows;
+  const now = os.buttons.map(({ label, key }) => label + key).join();
+  if (offered !== now) {                                             // the AI says which buttons fit
+    offered = now;
+    $('keys').replaceChildren(...os.buttons.filter(({ label }) => label).map(({ label, key }) => {
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = label;
       b.onpointerdown = (e) => e.preventDefault();                  // keep the typing where it is
       b.onclick = () => send(key);
       return b;
     }));
-    made.textContent = `One AI with ${os.model.size.toLocaleString()} weights draws every screen. ${where}`;
-  } else if (fresh) made.textContent = `It drew ${fresh} of ${CELLS.toLocaleString()} characters differently.`;
+  }
+  if (!was) made.textContent = `One AI with ${os.mind.size.toLocaleString()} weights draws every screen. ${where}`;
+  else if (fresh) made.textContent = `It drew ${fresh} of ${CELLS.toLocaleString()} characters differently.`;
 }
 function fit() { const w = screen.clientWidth; screen.style.fontSize = `${Math.max(11, Math.min(18, w / (w < 640 ? 42 : 80) / 0.605))}px`; }
 
 // ── keys ──
 let os, where = '';
-function send(key) {
-  if (!os) return;
-  (key === 'over' ? os.over() : os.key(key)).catch(fail);
-}
+function send(key) { os?.key(key).catch(fail); }
 function fail(e) { made.textContent = `That did not work: ${e.message}`; }
 addEventListener('keydown', (e) => {
   if (e.isComposing || e.metaKey || e.altKey || (e.target instanceof HTMLButtonElement && (e.key === 'Enter' || e.key === ' ')) || e.key === 'Tab') return;
@@ -92,13 +89,13 @@ typing.addEventListener('input', () => {
 });
 const PLAIN = { '’': "'", '‘': "'", '“': '"', '”': '"', '–': '-', '—': '-', '\u00a0': ' ' };
 addEventListener('paste', (e) => { e.preventDefault(); for (const ch of e.clipboardData.getData('text')) if (ch !== '\r') send(ch === '\n' ? 'enter' : PLAIN[ch] ?? ch); });
-screen.addEventListener('click', () => { if (touch && APPS[app]?.types) { reset(); typing.focus(); } else screen.focus(); });
+screen.addEventListener('click', () => { if (touch && os?.buttons.some(({ key }) => key === 'type')) { reset(); typing.focus(); } else screen.focus(); });
 
 fit(); addEventListener('resize', fit);
 try {
-  const [found, model] = await Promise.all([findStore(), wake()]);
+  const [found, mind] = await Promise.all([findStore(), wake()]);
   where = found.where;
-  os = new System({ model, storage: new Storage(found.store), onDraw: paint });
+  os = new System({ mind, storage: new Storage(found.store), onDraw: paint });
   await os.start();
   screen.focus({ preventScroll: true });
 } catch (e) { screen.textContent = 'AI-OS could not start.'; fail(e); }
