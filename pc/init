@@ -1,0 +1,30 @@
+#!/bin/sh
+# The first thing Linux starts. It wakes the hardware, finds the place for files, and hands everything to the AI.
+export PATH=/bin
+mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev; mount -t tmpfs run /run
+exec </dev/null >/dev/kmsg 2>&1
+
+wake() { find /sys/devices -name modalias 2>/dev/null | xargs cat 2>/dev/null | sort -u | xargs modprobe -abq 2>/dev/null; }
+wake
+# Pretend hardware, for trying AI-OS in a virtual machine: a camera and two wifi cards that hear each other.
+if grep -qw aios.pretend /proc/cmdline; then modprobe vivid; modprobe mac80211_hwsim; fi
+( while sleep 3; do now=$(find /sys/devices -name modalias 2>/dev/null | sort | md5sum); [ "$now" = "$was" ] || wake; was=$now; done ) &    # what is plugged in later
+
+# The files are on the disk this started from. No other disk is ever opened.
+i=0
+while [ $i -lt 20 ]; do
+  disk=$(findfs LABEL=AIOS-FILES 2>/dev/null) && break
+  i=$((i + 1)); sleep 0.5
+done
+if [ -n "$disk" ]; then
+  mkdir -p /files; e2fsck -p "$disk"
+  mount -t ext4 -o noatime,nosuid,nodev,noexec "$disk" /files && export AIOS_FILES=/files/kept
+fi
+while true; do
+  node /ai-os/pc/main.mjs; end=$?
+  [ $end = 0 ] || [ $end = 3 ] && break
+  echo "ai-os: stopped ($end), starting it again"; sleep 2
+done
+sync; umount /files 2>/dev/null; sync
+[ $end = 3 ] && reboot -f
+poweroff -f
