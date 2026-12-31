@@ -1,27 +1,16 @@
-/** The glass and the keys: shows the screen the networks draw and hands them what you press. It decides nothing. */
+/** The glass and the keys: shows the screen the AI draws and hands it what you press. It decides nothing. */
 import { APPS } from './apps.mjs';
-import { Reader } from './reader.mjs';
+import { CELLS, Model } from './model.mjs';
 import { Storage, browserStore, memoryStore } from './storage.mjs';
 import { System } from './system.mjs';
-import { CELLS, World } from './world.mjs';
 
 const $ = (id) => document.getElementById(id), screen = $('screen'), typing = $('typing'), made = $('made'), touch = matchMedia('(pointer: coarse)').matches;
 const NAMED = { Enter: 'enter', Backspace: 'backspace', Escape: 'escape', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Delete: 'delete' };
 
-// ── the networks, fetched when an app is first opened ──
-const worlds = new Map();
-async function get(path) {
-  const r = await fetch(path);
-  if (!r.ok) throw new Error(`${path} could not be loaded (${r.status})`);
-  return r;
-}
-function load(name) {
-  if (!worlds.has(name)) {
-    const w = get(`ais/${name}.world`).then((r) => r.arrayBuffer()).then((b) => World.read(new Uint8Array(b)));
-    w.catch(() => worlds.delete(name));
-    worlds.set(name, w);
-  }
-  return worlds.get(name);
+async function wake() {
+  const r = await fetch('ais/ai-os.model');
+  if (!r.ok) throw new Error(`the model could not be loaded (${r.status})`);
+  return new Model(new Uint8Array(await r.arrayBuffer()));
 }
 
 // ── where files are kept: on claude.ai in the person's own private rows, anywhere else in this browser ──
@@ -67,7 +56,7 @@ function show(os) {
   shown = { name: os.name, rows };
   if (app !== os.name) {
     app = os.name;
-    const { keys, title } = APPS[app];
+    const { keys } = APPS[app];
     $('keys').replaceChildren(...[...keys, ...(app === 'notes' || APPS[app].resumes ? [['Start over', 'over']] : []), ...(app === 'home' ? [] : [['Home', 'ctrl-q']])].map(([label, key]) => {
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = label;
@@ -75,7 +64,7 @@ function show(os) {
       b.onclick = () => send(key);
       return b;
     }));
-    made.textContent = `${title} is a network with ${os.world.size.toLocaleString()} weights. ${where}`;
+    made.textContent = `One AI with ${os.model.size.toLocaleString()} weights draws every screen. ${where}`;
   } else if (fresh) made.textContent = `It drew ${fresh} of ${CELLS.toLocaleString()} characters differently.`;
 }
 function fit() { const w = screen.clientWidth; screen.style.fontSize = `${Math.max(11, Math.min(18, w / (w < 640 ? 42 : 80) / 0.605))}px`; }
@@ -107,9 +96,9 @@ screen.addEventListener('click', () => { if (touch && APPS[app]?.types) { reset(
 
 fit(); addEventListener('resize', fit);
 try {
-  const [found, net] = await Promise.all([findStore(), get('ais/reader.json').then((r) => r.json())]);
+  const [found, model] = await Promise.all([findStore(), wake()]);
   where = found.where;
-  os = new System({ load, reader: new Reader(net), storage: new Storage(found.store), onDraw: paint });
+  os = new System({ model, storage: new Storage(found.store), onDraw: paint });
   await os.start();
   screen.focus({ preventScroll: true });
 } catch (e) { screen.textContent = 'AI-OS could not start.'; fail(e); }

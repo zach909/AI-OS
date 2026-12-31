@@ -1,22 +1,26 @@
-/** Uses AI-OS the way a person does: keys in, the screen the networks drew out. Nothing is faked but the disk. */
+/** Uses AI-OS the way a person does: keys in, the screen the AI drew out. Nothing is faked but the disk. */
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { APPS } from '../os/apps.mjs';
-import { Reader } from '../os/reader.mjs';
+import { Model } from '../os/model.mjs';
 import { Storage, memoryStore } from '../os/storage.mjs';
 import { System } from '../os/system.mjs';
-import { World } from '../os/world.mjs';
 
-const at = (f) => new URL(`../ais/${f}`, import.meta.url), bytes = (n) => new Uint8Array(readFileSync(at(`${n}.world`)));
-const load = async (n) => World.read(bytes(n)), reader = new Reader(JSON.parse(readFileSync(at('reader.json'), 'utf8')));
+const bytes = new Uint8Array(readFileSync(process.env.MODEL ?? new URL('../ais/ai-os.model', import.meta.url))), model = new Model(bytes);
 async function boot(map = new Map()) {
-  const os = new System({ load, reader, storage: new Storage(memoryStore(map)) });
+  const os = new System({ model, storage: new Storage(memoryStore(map)) });
   await os.start();
   return { os, map, screen: () => os.rows.join('\n'), type: async (s) => { for (const c of s) await os.key(c); }, press: async (...k) => { for (const x of k) await os.key(x); } };
 }
 
-test('every app has its network', () => { for (const n of Object.keys(APPS)) assert.ok(existsSync(at(`${n}.world`)), n); });
+test('the one AI draws every app, from whatever screen was there', async () => {
+  const { os, screen } = await boot(), first = {};
+  const title = { home: /^AI-OS\n/, notes: /^Notes\n/, files: /^Files\n/, 'tic-tac-toe': /^.*Tic-Tac-Toe/, sudoku: /^.*Sudoku/, mahjong: /^Mahjong/ };
+  for (const a of Object.keys(APPS)) for (const b of Object.keys(APPS)) for (const n of [a, b]) {
+    await os.do(() => os.open(n, false)); assert.match(screen(), title[n]); assert.equal(screen(), first[n] ??= screen(), n);
+  }
+});
 
 test('home opens what you ask for, and says so when it cannot', async () => {
   const { os, type, press, screen } = await boot();
@@ -74,7 +78,7 @@ test('two notes with the same first line both stay', async () => {
   assert.equal(b.name, 'list 2'); assert.equal((await s.files()).length, 2);
 });
 
-test('a page the network drew wrongly is never kept over the file', async () => {
+test('a page the AI drew wrongly is never kept over the file', async () => {
   const { os, map, press, type } = await boot(new Map([['file-1', { name: 'caf', text: 'café', at: 1 }]]));   // é is a letter it does not know
   await type('my files'); await press('enter', 'enter', 'ctrl-s');
   assert.equal(os.spoiled, true); assert.equal(map.get('file-1').text, 'café');
@@ -87,4 +91,4 @@ test('a game goes on where it was left', async () => {
   await os.over(); assert.match(screen(), /1 2 3\n {3}4 5 6/);
 });
 
-test('a damaged network is refused', () => { assert.throws(() => World.read(bytes('home').subarray(0, 5000)), /damaged/); });
+test('a damaged model is refused', () => { assert.throws(() => new Model(bytes.subarray(0, bytes.length - 5000)), /damaged/); });

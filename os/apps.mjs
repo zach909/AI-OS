@@ -1,4 +1,4 @@
-/** What is on this AI-OS. Each app is one network, ais/NAME.world. `keys` are the buttons shown for people without a keyboard. */
+/** What the AI was taught to be. The model draws all of it; this only says which buttons to show for people without a keyboard. */
 export const APPS = {
   home: { title: 'Home', keys: [['Go', 'enter'], ['⌫', 'backspace']], types: true },
   notes: { title: 'Notes', keys: [['Keep it', 'ctrl-s'], ['New line', 'enter'], ['⌫', 'backspace']], types: true },
