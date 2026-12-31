@@ -1,5 +1,6 @@
 """Uses AI-OS on a pretend PC the way a person does: starts the disk pc/build.sh made, presses keys, moves the mouse, reads the screen.
    Needs qemu-system-x86, ovmf and mtools.   python3 pc/try.py [folder of build.sh] [bios | uefi]   (uefi has Secure Boot on)
+   LOG=1 writes down what Linux says, in try-*.log.
    USB=1 starts it from a stick instead of a disk, which is much slower to pretend."""
 import json, os, re, shutil, signal, socket, subprocess, sys, time
 
@@ -11,7 +12,7 @@ raw = open(f'{work}/root/ai-os/pc/font.bin', 'rb').read(); nl = raw.index(b'\n')
 TIME = float(os.environ.get('SLOW', 1))
 
 shutil.copyfile(f'{work}/ai-os.img', disk)
-cfg = open(f'{work}/grub.cfg').read().replace('quiet loglevel=3', 'console=ttyS0 console=tty0 loglevel=7 aios.pretend')
+cfg = open(f'{work}/grub.cfg').read().replace('quiet loglevel=3', 'console=ttyS0 console=tty0 loglevel=7 aios.pretend' if os.environ.get('LOG') else 'quiet loglevel=3 aios.pretend')
 subprocess.run(['mcopy', '-o', '-i', f'{disk}@@1M', '-', '::/EFI/ubuntu/grub.cfg'], input=cfg.encode(), check=True)
 
 class PC:
@@ -70,10 +71,15 @@ class PC:
         self.ask({'type': 'abs', 'data': {'axis': 'x', 'value': int(x / self.w * 32767)}}, {'type': 'abs', 'data': {'axis': 'y', 'value': int(y / self.h * 32767)}}); time.sleep(0.3)
         for down in (True, False): self.ask({'type': 'btn', 'data': {'button': 'left', 'down': down}}); time.sleep(0.2)
     def slide(self, x, y):
-        """With the pretend mouse, which only knows how far it moved: first into the corner."""
-        self.tell('mouse_move -4000 -4000'); time.sleep(0.5)
-        for _ in range(10): self.tell(f'mouse_move {int(x / 10)} {int(y / 10)}'); time.sleep(0.05)
-        time.sleep(0.3); self.tell('mouse_button 1'); time.sleep(0.2); self.tell('mouse_button 0')
+        """With the pretend mouse, which only knows how far it moved: like a person, by looking where the arrow is."""
+        self.tell('mouse_move 1 1')
+        for _ in range(12):
+            time.sleep(1)
+            dots = self.picture(); at = next(i for i in range(0, len(dots), 3) if dots[i:i + 3] == b'\0\0\0') // 3
+            dx, dy = int(x) - at % self.w, int(y) - at // self.w
+            if abs(dx) < 4 and abs(dy) < 4: break
+            self.tell(f'mouse_move {max(-200, min(200, dx))} {max(-200, min(200, dy))}')
+        self.tell('mouse_button 1'); time.sleep(0.2); self.tell('mouse_button 0')
     def ask(self, *events):
         q = socket.socket(socket.AF_UNIX); q.connect(sock + '.qmp'); f = q.makefile('rw')
         for line in ({'execute': 'qmp_capabilities'}, {'execute': 'input-send-event', 'arguments': {'events': list(events)}}):
@@ -95,12 +101,16 @@ try:
     pc.type('Hello from a real PC!\nIt has no browser.'); pc.wait('It has no browser.'); pc.press('ctrl-s'); pc.wait('Kept'); step('a note was written and kept')
     if os.environ.get('SHORT') is None:
         pc.press('ctrl-q'); pc.wait('Say what you want'); pc.type('show my files'); pc.wait('files▌'); pc.click(pc.left + 1.5 * pc.cell, pc.top + 48 * pc.cell); pc.wait('^Files[\\s\\S]*Hello from a real PC!'); step('the button Go worked by touch')
-        pc.save('files'); pc.slide(pc.left + 2 * pc.cell, pc.top + 48.5 * pc.cell); page = pc.wait('Do:▌', 120); step('the button Open worked with the mouse'); print(page); pc.save('computer'); step('the computer is in the AI')
-        assert re.search(r'RAM: \d+ of \d+ MB', page) and re.search('CPU: 3 cores', page) and 'open Camera' in page
+        pc.save('files'); pc.slide(pc.left + 11 * pc.cell, pc.top + 48.5 * pc.cell); page = pc.wait('Do:▌', 120); step('the button Open worked with the mouse'); print(page); pc.save('computer'); step('the computer is in the AI')
+        assert re.search(r'RAM: \d+ of \d+ MB', page) and re.search('CPU: 3 cores', page) and 'Wifi: on\nCamera: yes' in re.sub('\n +', '\n', page)
         pc.type(' wifi off'); pc.wait('wifi off▌'); pc.press('ctrl-s'); pc.wait('Kept', 30); pc.press('ctrl-q'); pc.wait('Say what you want')
         pc.type('my files'); pc.press('ret'); pc.wait('^Files'); pc.press('ret'); pc.wait('Wifi: off', 120); step('wifi went off when asked')
         pc.wait('Do:▌'); pc.press('ctrl-q'); pc.wait('Say what you want')
-        pc.type('my files'); pc.press('ret'); pc.wait('^Files'); pc.press('down', 'ret'); print(pc.wait('▌\n·|not what is in the file', 180)); pc.save('camera'); step('the AI drew what the camera saw')
+        pc.type('my files'); pc.press('ret'); pc.wait('^Files'); pc.press('down', 'ret'); pc.wait('Wifi: off▌'); pc.press('ctrl-q'); pc.wait('Say what you want')
+        pc.type('my files'); pc.press('ret'); pc.wait('^Files'); pc.press('ret'); pc.wait('Do:▌'); pc.type(' wifi on'); pc.wait('wifi on▌'); pc.press('ctrl-s'); pc.wait('Kept', 30); pc.press('ctrl-q'); pc.wait('Say what you want')
+        pc.type('my files'); pc.press('ret'); pc.wait('^Files'); pc.press('down', 'ret'); print(pc.wait('Wifi is on[\\s\\S]*▌\n·', 90)); step('it was turned on again and looked around')
+        pc.press('ctrl-q'); pc.wait('Say what you want')
+        pc.type('my files'); pc.press('ret'); pc.wait('^Files'); pc.press('down', 'down', 'ret'); print(pc.wait('▌\n·|not what is in the file', 180)); pc.save('camera'); step('the AI drew what the camera saw')
         pc.press('ctrl-q'); pc.wait('Say what you want')
     else: pc.press('ctrl-q'); pc.wait('Say what you want')
     pc.type('new note'); pc.press('ret'); pc.wait('^Notes'); pc.type('Not kept by hand'); pc.wait('by hand')

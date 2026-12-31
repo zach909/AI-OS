@@ -87,6 +87,9 @@ static int hands(void) {
   if (tty >= 0) { ioctl(tty, KDSETMODE, KD_GRAPHICS); ioctl(tty, KDSKBMODE, K_OFF); }
   struct fb_var_screeninfo v; struct fb_fix_screeninfo f;
   if (fb < 0 || ioctl(fb, FBIOGET_VSCREENINFO, &v) || ioctl(fb, FBIOGET_FSCREENINFO, &f)) { fprintf(stderr, "no screen\n"); return 1; }
+  /* Linux leaves the screen of the starting steps up until somebody asks for the screen. */
+  v.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
+  ioctl(fb, FBIOPUT_VSCREENINFO, &v); ioctl(fb, FBIOBLANK, FB_BLANK_UNBLANK);
   printf("screen %u %u %u %u %u %u %u\n", v.xres, v.yres, f.line_length, v.bits_per_pixel, v.red.offset, v.green.offset, v.blue.offset);
   for (int i = 0; i < MOST; i++) devices[i].fd = -1;
   for (;;) {

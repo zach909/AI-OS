@@ -64,7 +64,7 @@ search --no-floppy --set=root --file /ai-os/vmlinuz
 set gfxmode=auto
 set gfxpayload=keep
 if [ "$grub_platform" = pc ]; then set gfxpayload=auto,1024x768x32,800x600x32; fi
-linux /ai-os/vmlinuz quiet loglevel=3 vt.global_cursor_default=0 panic=10
+linux /ai-os/vmlinuz quiet loglevel=3 vt.global_cursor_default=0 fbcon=nodefer panic=10
 initrd /ai-os/initrd
 boot
 G

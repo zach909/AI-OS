@@ -16,7 +16,12 @@ Object.assign(LETTERS, { 55: '**', 98: '//' });
 const NAMED = { 1: 'Escape', 14: 'Backspace', 28: 'Enter', 96: 'Enter', 103: 'ArrowUp', 105: 'ArrowLeft', 106: 'ArrowRight', 108: 'ArrowDown', 111: 'Delete' }, SHIFT = [42, 54], CTRL = [29, 97], ALT = [56], CAPS = 58, POWER = [116, 142];
 
 const files = process.env.AIOS_FILES, hands = spawn('hands', { stdio: ['pipe', 'pipe', 'inherit'] });
-let os, glass, caps = false, busy = 0, ending = false;
+/** An AI can start going round in circles, and no key would get through. After more keys than a full page takes, it starts from home again. */
+class Calm extends System {
+  key(key) { return super.key(key).finally(() => { this.given = 0; }); }
+  async give(key) { this.given = (this.given ?? 0) + 1; if (this.given > 3000) throw new Error('round in circles'); return super.give(key); }
+}
+let os, again, glass, caps = false, busy = 0, ending = false;
 const down = new Set(), held = (codes) => codes.some((c) => down.has(c));
 
 /** 0 turns the computer off, 3 starts it again; `init` does it. What is being written is kept first. */
@@ -26,7 +31,7 @@ async function stop(what, keep = false) {
   if (keep) await Promise.race([os?.key('ctrl-q').catch(() => {}), new Promise((r) => setTimeout(r, 20000))]);
   setTimeout(() => process.exit(what === 'restart' ? 3 : 0), 700);         // long enough to see the AI say it is done
 }
-function send(key) { if (!key || !os) return; busy++; os.key(key).catch((e) => log(`${key}: ${e.message}`)).finally(() => { busy--; }); }
+function send(key) { if (!key || !os) return; busy++; os.key(key).catch((e) => { log(`${key}: ${e.message}`); return again(); }).finally(() => { busy--; }); }
 
 function key(code, value) {
   if (value) down.add(code); else down.delete(code);
@@ -50,9 +55,8 @@ async function start(screen) {
   const mind = new Model(new Uint8Array(here('../ais/ai-os.model')));
   const where = files ? 'kept on the AI-OS disk' : 'lost when it is turned off';
   const tools = machineTools(files ? folderStore(files) : memoryStore(), { tell: () => facts({ where }), deeds: deeds(stop) });
-  const next = new System({ mind, tools, show: (s) => glass.show(s) });
-  await next.start();
-  os = next;
+  const wake = async () => { const next = new Calm({ mind, tools, show: (s) => glass.show(s) }); await next.start(); os = next; };
+  again = wake; await wake();
   log(`ready, ${screen.width} by ${screen.height}, files ${where}`);
 }
 createInterface({ input: hands.stdout }).on('line', (line) => { const [what, ...n] = line.split(' '); if (Object.hasOwn(did, what)) did[what](...n.map(Number)); });
