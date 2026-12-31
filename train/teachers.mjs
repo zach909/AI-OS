@@ -6,6 +6,8 @@
  * A teacher is { start: rows, scene(random) -> { rows, key }, next(grid, key) -> grid, press(grid, random) -> key }: a scene is one
  * lesson, press is a key that can come next on that screen (for the exam).  A grid is 23 rows of 80 characters.
  */
+import { phrase } from './phrases.mjs';
+
 export const CURSOR = '▌';
 const W = 80, H = 23;
 const grid = (rows) => Array.from({ length: H }, (_, r) => [...(rows[r] ?? '').padEnd(W)].slice(0, W));
@@ -18,10 +20,13 @@ const pick = (r, a) => a[Math.floor(r() * a.length)];
 const WORDS = ('the a to and of my for buy milk eggs bread call mum dad at in on is it we you not with from dentist friday monday 9:30 12 2027 $4.50 $20 '
   + 'idea: remember pick up parcel birthday party holiday list todo - * work home school garden fix car email pay rent water plants project AI-OS notes '
   + 'I think that this one could be better than before, because every screen is made by a network. What? Yes! (maybe) 50% #1 a+b=c x/y "quote" it\'s').split(' ');
-/** A line of up to `max` letters, mostly words, sometimes anything at all. Never two spaces side by side at its end. */
+/** A line of up to `max` letters, mostly words, sometimes anything at all. */
 export function line(r, max) {
   let s = '';
-  if (r() < 0.25) while (s.length < max) s += pick(r, LETTERS);
+  if (r() < 0.06) return pick(r, LETTERS).repeat(max);                                    // a key held down
+  // Names of apps too: the word sudoku on a line must not make it think that sudoku is open.
+  if (r() < 0.35) while (s.length < max) s += phrase(r).words + ' ';
+  else if (r() < 0.35) while (s.length < max) s += pick(r, LETTERS);
   else while (s.length < max) { const w = pick(r, WORDS); s += (r() < 0.1 ? w.toUpperCase() : w) + ' '; }
   return s.slice(0, max);
 }
@@ -114,7 +119,7 @@ export const files = {
       return { rows: g, key: x < 0.6 ? someLetter(r) : x < 0.8 && count < 18 ? 'enter' : 'ready' };
     }
     if (!count) put(g, 21, 2, NONE);
-    else { const m = 2 + Math.floor(r() * count); g[m][2] = '>'; if (r() < 0.2) { g[m][2] = '?'; put(g, 21, 2, ASK); } }
+    else { const m = 2 + Math.floor(r() * count); g[m][2] = '>'; if (r() < 0.4) { g[m][2] = '?'; put(g, 21, 2, ASK); } }
     return { rows: g, key: pick(r, ['up', 'up', 'down', 'down', 'down', 'delete', 'delete', 'no']) };
   },
   press(g, r) {
@@ -126,7 +131,8 @@ export const files = {
 };
 
 // ── home ── one line to say what you want
-const UNSURE = 'I do not have an app for that yet.', ASK_LEFT = 4, ASK_WIDE = 60, ASK_ROW = 4;
+export const UNSURE = 'I do not have an app for that yet.', OPENING = (name) => `Opening ${name}.`;
+const ASK_LEFT = 4, ASK_WIDE = 60, ASK_ROW = 4;
 export const HOME = { row: ASK_ROW, left: ASK_LEFT, wide: ASK_WIDE };
 const homeStart = grid(['AI-OS', '', '  Say what you want, then press Enter.', '', '  > ' + CURSOR, '', '', '', '  You could say', '',
   '    write a shopping list', '    show my files', '    play tic tac toe', '    give me a sudoku', '    mahjong']);
@@ -143,7 +149,7 @@ export const home = {
     return g;
   },
   scene(r) {
-    const g = grid(homeStart.map((x) => x.join(''))), len = r() < 0.1 ? 0 : Math.floor(r() * (ASK_WIDE + 1));
+    const g = grid(homeStart.map((x) => x.join(''))), end = r(), len = end < 0.08 ? 0 : end > 0.86 ? ASK_WIDE - Math.floor(r() * r() * 4) : Math.floor(r() * (r() < 0.5 ? 30 : ASK_WIDE + 1));
     put(g, ASK_ROW, ASK_LEFT, line(r, len)); g[ASK_ROW][ASK_LEFT + len] = CURSOR;
     if (r() < 0.15) put(g, 6, 2, UNSURE);
     const x = r();
@@ -151,3 +157,9 @@ export const home = {
   },
   press(g, r) { return home.scene(r).key; },
 };
+
+/** Dice that fall the same way for the same seed. */
+export function rng(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}

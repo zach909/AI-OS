@@ -1,54 +1,53 @@
 /**
- * AI-OS. Everything goes in and out through the AI:
- *   in    a key goes to the network of the app that is open, and to nothing else
- *   out   the screen is what that network draws; nothing here writes a character on it
- *   files are typed into a network to be shown, and what is kept is read back off the screen the network drew
- * What is left for this file is to carry things between the networks and the storage.
+ * AI-OS. Everything goes in and out through the one AI:
+ *   in    a key goes to the model, and to nothing else
+ *   out   the screen is what the model draws; nothing here writes a character on it
+ *   apps  the model opens them: it reads the line you typed off its own screen, writes down what it opens, and draws that
+ *   files are typed into the model to be shown, and what is kept is read back off the screen it drew
+ * What is left for this file is to carry things between the model and the storage.
  */
 import { APPS } from './apps.mjs';
-import { ROWS, toCells, toRows } from './world.mjs';
+import { ROWS } from './model.mjs';
 
-const HOME = { row: 4, left: 4 }, PAGE = { top: 2, bottom: 20, left: 2, wide: 76 }, LIST = { mark: 2, left: 4, most: 19 };
+const SAYS = 6, PAGE = { top: 2, bottom: 20, left: 2, wide: 76 }, LIST = { mark: 2, left: 4, most: 19 };
 const CURSOR = '▌';
 
 export class System {
-  /** load(name) gives an app's World, reader is a Reader, storage a Storage; onDraw(system) is called after every new screen. */
-  constructor({ load, reader, storage, onDraw = () => {} }) {
-    Object.assign(this, { load, reader, storage, onDraw });
+  /** model is the Model, storage a Storage; onDraw(system) is called after every new screen. */
+  constructor({ model, storage, onDraw = () => {} }) {
+    Object.assign(this, { model, storage, onDraw, cells: model.toCells([]), last: '' });
     this.queue = Promise.resolve();
   }
   start() { return this.do(() => this.open('home')); }
   /** One key. Keys wait for each other, so fast typing stays in order. */
   key(key) { return this.do(() => this.press(key)); }
-  /** Throw the open app's screen away and begin again. */
-  over() { return this.do(async () => { this.file = null; this.spoiled = false; this.show(this.world.meta.start); await this.leaveOff(); }); }
+  /** Throw the open app's screen away and have it drawn again. */
+  over() { return this.do(async () => { await this.open(this.name, false); await this.leaveOff(); }); }
   do(what) { const done = this.queue.then(what); this.queue = done.catch(() => {}); return done; }
 
-  get rows() { return toRows(this.cells); }
+  get rows() { return this.model.toRows(this.cells); }
 
-  async open(name) {
-    const world = await this.load(name), was = APPS[name].resumes ? await this.storage.screen(name) : null;
-    Object.assign(this, { name, world, file: null, spoiled: false });
-    this.show(was?.length === ROWS ? toCells(was) : world.meta.start);
+  /** Have the model draw an app: with `key` it is already on its way there (see go). A game goes on from the screen it was left on. */
+  async open(name, resume = true, key = `open-${name}`) {
+    const was = resume && APPS[name].resumes ? await this.storage.screen(name) : null;
+    Object.assign(this, { name, file: null, spoiled: false });
+    if (was?.length === ROWS) this.show(this.model.toCells(was)); else this.draw(key);
     if (name === 'files') await this.fillFiles();
   }
-  show(cells, key = '') { this.before = this.cells; this.cells = cells; this.last = key; this.onDraw(this); }
+  show(cells, key = '') { this.cells = cells; this.last = key; this.onDraw(this); }
 
-  /** Let the open network draw what a key does. False when the key leaves the app. */
+  /** Let the model draw what a key does. */
   draw(key) {
-    if (!this.world.keyAt.has(key)) return true;                    // a key it was never taught: it would only guess
-    const next = this.world.next(this.cells, key, this.last);
-    if (!next) return false;
-    this.show(next, key);
-    return true;
+    if (!this.model.knows(this.name, key)) return;                    // a key it was never taught here: it would only guess
+    this.show(this.model.next(this.cells, key, this.last), key);
   }
-  /** Type text into the open network. A full line goes on by itself. */
+  /** Type text into the model. A full line goes on by itself. */
   async type(lines, wide) {
     const put = (key) => (this.name === 'notes' ? this.write(key) : this.draw(key));
     for (const [i, line] of lines.entries()) {
       for (const letter of line) put(letter);
       if (i < lines.length - 1 && line.length < wide) put('enter');
-      await 0;
+      await new Promise((r) => setTimeout(r));                        // let the page show it being drawn
     }
   }
   /** Remember where a game was left, and keep a note that was changed. */
@@ -69,21 +68,22 @@ export class System {
       key = { up: 'up', down: 'down', d: 'delete', delete: 'delete' }[key] ?? 'no';
     }
     if (this.name === 'notes') return this.write(key);
-    if (!this.draw(key)) { await this.leaveOff(); return this.open('home'); }
+    this.draw(key);
   }
 
   // ── home ──
+  /** The model reads the line and writes under it what it opens, or that it has nothing for it. */
   async go() {
-    const line = this.rows[HOME.row].slice(HOME.left).replace(CURSOR, '').trim();
-    if (!line) return;
-    const app = this.reader.choose(line);
-    if (app && APPS[app]) return this.open(app);
-    this.draw('unsure');
+    if (/^\s*>\s*▌?$/.test(this.rows[4])) return;                    // nothing was said
+    this.draw('go');
+    const app = /^ *Opening (.+)\.$/.exec(this.rows[SAYS])?.[1];
+    if (app && Object.hasOwn(APPS, app)) return this.open(app, true, 'then');
+    this.draw('unsure');                                              // also when it wrote something half and half
   }
 
   // ── notes ──
   cursor() { for (const row of this.rows) { const c = row.indexOf(CURSOR); if (c >= 0) return c; } return -1; }
-  /** One key on the page. What a person calls one key can be more than one step for the network, which only sees a few cells at a time. */
+  /** One key on the page. What a person calls one key can be more than one step for the model, which only sees a few cells at a time. */
   write(key) {
     if (key === 'enter' && !this.rows.some((r) => r[0] === '·')) return;      // the dot marks the next line: on the last one there is none
     if (key !== 'backspace' || this.cursor() !== PAGE.left) {
