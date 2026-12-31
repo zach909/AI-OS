@@ -9,7 +9,7 @@ work, way = (sys.argv[1:] + [None, None])[:2]
 work, way = work or f'{here}/out', way or 'uefi'
 disk, log, sock, shot = (f'{work}/try-{way}.{x}' for x in ('img', 'log', 'sock', 'ppm'))
 raw = open(f'{work}/root/ai-os/pc/font.bin', 'rb').read(); nl = raw.index(b'\n'); font = json.loads(raw[:nl])
-TIME = float(os.environ.get('SLOW', 1))
+TIME = float(os.environ.get('SLOW', 1))                               # a pretend PC writes about five letters a second; SLOW=2 waits twice as long
 
 shutil.copyfile(f'{work}/ai-os.img', disk)
 cfg = open(f'{work}/grub.cfg').read().replace('quiet loglevel=3', 'console=ttyS0 console=tty0 loglevel=7 aios.pretend' if os.environ.get('LOG') else 'quiet loglevel=3 aios.pretend')
@@ -53,7 +53,7 @@ class PC:
                 row += shapes.get(b''.join(green[first + j * self.w: first + j * self.w + w] for j in range(h)), '?')
             out.append(row.rstrip())
         return out
-    def wait(self, what, seconds=60):
+    def wait(self, what, seconds=240):
         end, rows = time.time() + seconds * TIME, []
         while time.time() < end:
             if self.p.poll() is not None or 'Kernel panic' in open(log, errors='replace').read(): break
@@ -62,6 +62,18 @@ class PC:
             if re.search(what, '\n'.join(rows)): return '\n'.join(rows)
             time.sleep(1)
         raise SystemExit(f'never saw {what!r}; the screen was\n' + '\n'.join(rows))
+    def still(self):
+        """The screen once the AI has finished drawing it."""
+        was, since = None, time.time()
+        while time.time() - since < 6 * TIME:
+            rows = self.rows()
+            if rows != was: was, since = rows, time.time()
+            time.sleep(1)
+        return '\n'.join(was)
+    def page(self, n):
+        """From home to the n-th file."""
+        self.type('my files'); self.press('ret'); self.wait('^Files'); self.press(*['down'] * n, 'ret'); self.wait('^Notes'); return self.still()
+    def home(self): self.press('ctrl-q'); self.wait('Say what you want')
     NAMES = {' ': 'spc', '\n': 'ret', ',': 'comma', '.': 'dot', '-': 'minus', '!': 'shift-1', ':': 'shift-semicolon', "'": 'apostrophe'}
     def press(self, *keys):
         for k in keys: self.tell(f'sendkey {k} 30'); time.sleep(0.12)
@@ -89,34 +101,32 @@ class PC:
     def save(self, name):
         from PIL import Image
         self.picture(); Image.open(shot).save(f'{work}/{way}-{name}.png')
-    def off(self, seconds=60):
+    def off(self, seconds=120):
         self.p.wait(seconds * TIME)
 
 def step(text): print(f'{time.time() - began:5.0f}s  {text}', flush=True)
 signal.signal(signal.SIGTERM, lambda *_: sys.exit('stopped'))
 began = time.time(); pc = PC()
 try:
-    pc.wait('Say what you want', 240); step(f'it started into the home screen, {pc.w} by {pc.h}'); pc.save('home')
+    pc.wait('Say what you want'); step(f'it started into the home screen, {pc.w} by {pc.h}'); pc.save('home')
     pc.type('write a note'); pc.press('ret'); pc.wait('^Notes')
     pc.type('Hello from a real PC!\nIt has no browser.'); pc.wait('It has no browser.'); pc.press('ctrl-s'); pc.wait('Kept'); step('a note was written and kept')
     if os.environ.get('SHORT') is None:
-        pc.press('ctrl-q'); pc.wait('Say what you want'); pc.type('show my files'); pc.wait('files▌'); pc.click(pc.left + 1.5 * pc.cell, pc.top + 48 * pc.cell); pc.wait('^Files[\\s\\S]*Hello from a real PC!'); step('the button Go worked by touch')
-        pc.save('files'); pc.slide(pc.left + 11 * pc.cell, pc.top + 48.5 * pc.cell); page = pc.wait('Do:▌', 120); step('the button Open worked with the mouse'); print(page); pc.save('computer'); step('the computer is in the AI')
+        pc.home(); pc.type('show my files'); pc.wait('files▌'); pc.click(pc.left + 1.5 * pc.cell, pc.top + 48 * pc.cell); pc.wait('^Files[\\s\\S]*Hello from a real PC!'); step('the button Go worked by touch')
+        pc.save('files'); pc.slide(pc.left + 11 * pc.cell, pc.top + 48.5 * pc.cell); page = pc.wait('Do:▌'); step('the button Open worked with the mouse'); print(page); pc.save('computer'); step('the computer is in the AI')
         assert re.search(r'RAM: \d+ of \d+ MB', page) and re.search('CPU: 3 cores', page) and 'Wifi: on\nCamera: yes' in re.sub('\n +', '\n', page)
-        pc.type(' wifi off'); pc.wait('wifi off▌'); pc.press('ctrl-s'); pc.wait('Kept', 30); pc.press('ctrl-q'); pc.wait('Say what you want')
-        pc.type('my files'); pc.press('ret'); pc.wait('^Files'); pc.press('ret'); pc.wait('Wifi: off', 120); step('wifi went off when asked')
-        pc.wait('Do:▌'); pc.press('ctrl-q'); pc.wait('Say what you want')
-        pc.type('my files'); pc.press('ret'); pc.wait('^Files'); pc.press('down', 'ret'); pc.wait('Wifi: off▌'); pc.press('ctrl-q'); pc.wait('Say what you want')
-        pc.type('my files'); pc.press('ret'); pc.wait('^Files'); pc.press('ret'); pc.wait('Do:▌'); pc.type(' wifi on'); pc.wait('wifi on▌'); pc.press('ctrl-s'); pc.wait('Kept', 30); pc.press('ctrl-q'); pc.wait('Say what you want')
-        pc.type('my files'); pc.press('ret'); pc.wait('^Files'); pc.press('down', 'ret'); print(pc.wait('Wifi is on[\\s\\S]*▌\n·', 90)); step('it was turned on again and looked around')
-        pc.press('ctrl-q'); pc.wait('Say what you want')
-        pc.type('my files'); pc.press('ret'); pc.wait('^Files'); pc.press('down', 'down', 'ret'); print(pc.wait('▌\n·|not what is in the file', 180)); pc.save('camera'); step('the AI drew what the camera saw')
-        pc.press('ctrl-q'); pc.wait('Say what you want')
-    else: pc.press('ctrl-q'); pc.wait('Say what you want')
+        pc.home(); page = pc.page(1); print(page); assert re.search(r'Wifi is on\n\n  Pretend Cafe, \d+%▌', page); step('the wifi around is in the AI')
+        pc.home(); page = pc.page(2); print(page); pc.save('camera'); assert re.search(r'(\n  [icoem]{48}){18}▌', page) and 'not what' not in page; step('the AI drew what the camera saw')
+        pc.home(); pc.page(0); pc.type(' wifi off'); pc.wait('wifi off▌'); pc.press('ctrl-s'); pc.wait('Kept')
+        pc.home(); assert 'Wifi: off▌' in pc.page(1); step('wifi went off when asked')
+        pc.home(); pc.page(0); pc.type(' wifi on'); pc.wait('wifi on▌'); pc.press('ctrl-s'); pc.wait('Kept')
+        pc.home(); assert 'Wifi is on' in pc.page(1); step('and on again')
+        pc.home()
+    else: pc.home()
     pc.type('new note'); pc.press('ret'); pc.wait('^Notes'); pc.type('Not kept by hand'); pc.wait('by hand')
     pc.tell('system_powerdown'); pc.off(); step('the power button turned it off')
-    pc = PC(); pc.wait('Say what you want', 240); pc.type('my files'); pc.press('ret'); pc.wait('Hello from a real PC!'); pc.wait('Not kept by hand'); step('both notes were there after starting again')
-    pc.press('ret'); pc.wait('Do:▌', 120); pc.type(' turn off'); pc.wait('turn off▌'); pc.press('ctrl-s'); pc.off(); step('the AI turned the computer off when asked')
+    pc = PC(); pc.wait('Say what you want'); pc.type('my files'); pc.press('ret'); pc.wait('Hello from a real PC!'); pc.wait('Not kept by hand'); step('both notes were there after starting again')
+    pc.press('ret'); pc.wait('Do:▌'); pc.type(' turn off'); pc.wait('turn off▌'); pc.press('ctrl-s'); pc.off(); step('the AI turned the computer off when asked')
 finally:
     if pc.p.poll() is None: pc.p.kill()
 print('all good')

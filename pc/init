@@ -7,7 +7,10 @@ exec </dev/null >/dev/kmsg 2>&1
 wake() { find /sys/devices -name modalias 2>/dev/null | xargs cat 2>/dev/null | sort -u | xargs modprobe -abq 2>/dev/null; }
 wake
 # Pretend hardware, for trying AI-OS in a virtual machine: a camera and two wifi cards that hear each other.
-if grep -qw aios.pretend /proc/cmdline; then modprobe vivid; modprobe mac80211_hwsim; fi
+if grep -qw aios.pretend /proc/cmdline; then
+  modprobe vivid; modprobe mac80211_hwsim; sleep 1
+  iw dev wlan1 set type ibss; ip link set wlan1 up; iw dev wlan1 ibss join 'Pretend_Cafe' 2412
+fi
 ( while sleep 3; do now=$(find /sys/devices -name modalias 2>/dev/null | sort | md5sum); [ "$now" = "$was" ] || wake; was=$now; done ) &    # what is plugged in later
 
 # The files are on the disk this started from. No other disk is ever opened.
