@@ -1,10 +1,9 @@
-/** The glass and the keys: shows the screen the AI draws and hands it what you press. It decides nothing. */
+/** The glass and the keys: shows the screen the AI draws and hands it what you press. */
 import { CELLS, Model } from './model.mjs';
-import { Storage, browserStore, memoryStore } from './storage.mjs';
 import { System } from './system.mjs';
+import { browserStore, hear, memoryStore, tools } from './tools.mjs';
 
 const $ = (id) => document.getElementById(id), screen = $('screen'), typing = $('typing'), made = $('made'), touch = matchMedia('(pointer: coarse)').matches;
-const NAMED = { Enter: 'enter', Backspace: 'backspace', Escape: 'escape', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Delete: 'delete' };
 
 async function wake() {
   const r = await fetch('ais/ai-os.model');
@@ -75,7 +74,7 @@ function send(key) { os?.key(key).catch(fail); }
 function fail(e) { made.textContent = `That did not work: ${e.message}`; }
 addEventListener('keydown', (e) => {
   if (e.isComposing || e.metaKey || e.altKey || (e.target instanceof HTMLButtonElement && (e.key === 'Enter' || e.key === ' ')) || e.key === 'Tab') return;
-  const key = e.ctrlKey ? { s: 'ctrl-s', q: 'ctrl-q' }[e.key.toLowerCase()] : NAMED[e.key] ?? ([...e.key].length === 1 ? e.key : null);
+  const key = hear({ key: e.key, ctrl: e.ctrlKey });
   if (!key || (e.target === typing && key.length === 1)) return;      // letters in the typing box arrive below
   e.preventDefault();
   send(key);
@@ -84,18 +83,17 @@ addEventListener('keydown', (e) => {
 const reset = () => { typing.value = ' '; typing.setSelectionRange(1, 1); };
 typing.addEventListener('input', () => {
   const v = typing.value;
-  if (!v) send('backspace'); else for (const ch of v.slice(1)) send(PLAIN[ch] ?? ch);
+  if (!v) send(hear({ key: 'Backspace' })); else for (const ch of v.slice(1)) send(hear({ key: ch }));
   reset();
 });
-const PLAIN = { '’': "'", '‘': "'", '“': '"', '”': '"', '–': '-', '—': '-', '\u00a0': ' ' };
-addEventListener('paste', (e) => { e.preventDefault(); for (const ch of e.clipboardData.getData('text')) if (ch !== '\r') send(ch === '\n' ? 'enter' : PLAIN[ch] ?? ch); });
+addEventListener('paste', (e) => { e.preventDefault(); for (const ch of e.clipboardData.getData('text')) if (ch !== '\r') send(hear({ key: ch })); });
 screen.addEventListener('click', () => { if (touch && os?.buttons.some(({ key }) => key === 'type')) { reset(); typing.focus(); } else screen.focus(); });
 
 fit(); addEventListener('resize', fit);
 try {
   const [found, mind] = await Promise.all([findStore(), wake()]);
   where = found.where;
-  os = new System({ mind, storage: new Storage(found.store), onDraw: paint });
+  os = new System({ mind, tools: tools(found.store), show: paint });
   await os.start();
   screen.focus({ preventScroll: true });
 } catch (e) { screen.textContent = 'AI-OS could not start.'; fail(e); }

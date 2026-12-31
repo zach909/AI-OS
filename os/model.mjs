@@ -92,7 +92,6 @@ export class Model {
     for (const c of places) this.lookAround(c);
   }
 
-
   // A screen inside the model is one number for each place: which character. 0 is empty.
   toCells(rows) {
     const c = new Uint8Array(CELLS);
@@ -100,6 +99,12 @@ export class Model {
     return c;
   }
   toRows(cells) { return Array.from({ length: ROWS }, (_, y) => { let s = ''; for (let x = 0; x < COLS; x++) s += this.chars[cells[y * COLS + x]]; return s.trimEnd(); }); }
+
+  /** What the AI points at with `part`: the text in it, up to the cursor, and the name. */
+  point(cells, [top, left, bottom, name]) {
+    const rows = this.toRows(cells).map((row) => row.split(this.cursor)[0].trimEnd());
+    return { text: rows.slice(top, bottom + 1).map((row) => row.slice(left)).join('\n').trimEnd(), name: rows[name].slice(left).trim() };
+  }
 
   /** What is going on: the two wide layers. */
   think(k, l) {

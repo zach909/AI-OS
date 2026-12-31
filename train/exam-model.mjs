@@ -9,8 +9,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Model } from '../os/model.mjs';
-import { Storage, memoryStore } from '../os/storage.mjs';
 import { System } from '../os/system.mjs';
+import { memoryStore, tools } from '../os/tools.mjs';
 import { TeacherMind } from './teacher-mind.mjs';
 import * as teachers from './teachers.mjs';
 
@@ -27,7 +27,7 @@ function wrong(part, key, was, got, want) {
 const buttons = (os) => os.buttons.map((b) => b.label).join();
 /** Two systems side by side. */
 async function pair(files, means) {
-  const make = (m) => { const map = new Map(files.map((f, i) => [`file-${i}`, { ...f, at: i }])); return { os: new System({ mind: m, storage: new Storage(memoryStore(map)) }), map }; };
+  const make = (m) => { const map = new Map(files.map((f, i) => [`file-${i}`, { ...f, at: i }])); return { os: new System({ mind: m, tools: tools(memoryStore(map)) }), map }; };
   const ai = make(mind), right = make(new TeacherMind(mind.chars, means));
   await ai.os.start(); await right.os.start();
   return { ai, right, held: ({ map }) => [...map].filter(([id]) => !id.startsWith('removed-')).map(([, v]) => `${v.name}\n${v.text}`).sort().join('\n\n') };
@@ -51,7 +51,7 @@ const parts = {
     return m;
   },
   async days() {
-    const ask = { notes: 'write a note', files: 'show my files' }, dice = rng(55), m = { screens: 0, right: 0, sessions: +opt('sessions', 60), perfect: 0, storageRight: 0 };
+    const ask = { notes: 'write a note', files: 'show my files' }, dice = rng(+opt('seed', 55)), m = { screens: 0, right: 0, sessions: +opt('sessions', 60), perfect: 0, storageRight: 0 };
     for (let s = 0; s < m.sessions; s++) {
       const p = await pair([], (said) => Object.keys(ask).find((a) => ask[a] === said) ?? 'unsure'), go = async (...keys) => { for (const k of keys) await press(p, 'days', k, m); };
       for (let i = 0; i < 5; i++) {

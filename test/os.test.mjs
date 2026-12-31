@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Model } from '../os/model.mjs';
-import { Storage, memoryStore } from '../os/storage.mjs';
 import { System } from '../os/system.mjs';
+import { hear, memoryStore, tools } from '../os/tools.mjs';
 
 const bytes = new Uint8Array(readFileSync(process.env.MODEL ?? new URL('../ais/ai-os.model', import.meta.url))), mind = new Model(bytes);
 const files = (map) => [...map].filter(([id]) => id.startsWith('file-')).map(([, v]) => v);
-async function boot(map = new Map()) {
-  const os = new System({ mind, storage: new Storage(memoryStore(map)) });
+async function boot(map = new Map(), change = (use) => use) {
+  const os = new System({ mind, tools: change(tools(memoryStore(map))) });
   await os.start();
   const labels = () => os.buttons.map((b) => b.label).filter(Boolean).join(' ');
   return { os, map, labels, title: () => os.rows[0], page: () => { const p = os.rows.slice(2, 21).map((r) => r.slice(2).split('▌')[0].trimEnd()); while (p.length && !p.at(-1)) p.pop(); return p; }, screen: () => os.rows.join('\n'), type: async (s) => { for (const c of s) await os.key(c); }, press: async (...k) => { for (const x of k) await os.key(x); } };
@@ -25,7 +25,7 @@ test('the one AI draws every app, after whatever was there, and offers its butto
 });
 
 test('the carrier has no rule about any app in it', () => {
-  const code = ['system', 'page', 'storage'].map((n) => readFileSync(new URL(`../os/${n}.mjs`, import.meta.url), 'utf8')).join();
+  const code = ['system', 'page', 'tools'].map((n) => readFileSync(new URL(`../os/${n}.mjs`, import.meta.url), 'utf8')).join();
   assert.doesNotMatch(code, /sudoku|mahjong|tic-tac|'notes'|'files'|'home'|open-|ctrl-q'\)|join'|slide|wrap/i);
 });
 
@@ -80,10 +80,28 @@ test('going home keeps a changed note, and starting over does not', async () => 
 });
 
 test('two notes with the same first line both stay, and what is taken away can still be found', async () => {
-  const map = new Map(), s = new Storage(memoryStore(map));
-  await s.save({ name: 'list', text: 'a' }); await s.new(); await s.save({ name: 'list', text: 'b' });
-  assert.deepEqual((await s.files()).map((f) => f.name).sort(), ['list', 'list 2']);
+  const map = new Map(), s = tools(memoryStore(map));
+  await s.save({ name: 'list', text: 'a' }); await s.save({ name: 'list', text: 'b' });
+  assert.deepEqual(files(map).map((f) => f.name).sort(), ['list', 'list 2']);
   await s.remove({ name: 'list' }); assert.equal(files(map).length, 1); assert.equal([...map].find(([id]) => id.startsWith('removed-'))[1].text, 'a');
+});
+
+test('any tool can be taken out and another put in its place', async () => {
+  const map = new Map(), asked = [], plain = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+  // Every tool the AI asks for is swapped for one far away: only plain data goes there and back, and it takes a while.
+  const far = (use) => Object.fromEntries(Object.entries(use).map(([n, f]) => [n, async (x) => { asked.push(n); const out = plain(await f(plain(x))); await new Promise((r) => setTimeout(r, 1)); return out; }]));
+  const { type, press, screen } = await boot(map, far);
+  await type('new note'); await press('enter'); await type('hello'); await press('ctrl-q'); await type('my files'); await press('enter', 'enter'); await type('!'); await press('ctrl-s');
+  assert.match(screen(), /Kept\./); assert.deepEqual(files(map).map((f) => f.text), ['hello!']);
+  for (const n of ['new', 'save', 'list', 'read', 'check']) assert.ok(asked.includes(n), n);
+  // And so are the judgements inside them.
+  const use = tools(memoryStore(map), { nameFor: async ({ want, taken }) => `${want}, number ${taken.length + 1}`, order: async ({ files }) => [...files].sort((a, b) => (a.name < b.name ? -1 : 1)) });
+  await use.save({ name: 'a list', text: 'x' });
+  assert.equal((await use.list()).keys.join(''), 'lista list, number 2enterhello!ready');
+});
+
+test('keys get their name for the AI in one place', () => {
+  assert.deepEqual([{ key: 'Enter' }, { key: '’' }, { key: 'a' }, { key: 'S', ctrl: true }, { key: 'c', ctrl: true }, { key: 'F5' }].map(hear), ['enter', "'", 'a', 'ctrl-s', null, null]);
 });
 
 test('a line that is just full is not followed by an empty one when the note is opened again', async () => {

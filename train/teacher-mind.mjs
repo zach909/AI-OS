@@ -1,5 +1,5 @@
 /** The teachers in the place of the AI: the same questions, the right answers. For the exam only. Knows home, notes and files. */
-import { COLS, ROWS } from '../os/model.mjs';
+import { COLS, Model, ROWS } from '../os/model.mjs';
 import * as T from './teachers.mjs';
 
 export class TeacherMind {
@@ -8,6 +8,7 @@ export class TeacherMind {
   toCells(rows) { const c = new Uint8Array(ROWS * COLS); rows.forEach((row, y) => [...row].forEach((ch, x) => { c[y * COLS + x] = this.at.get(ch) ?? 0; })); return c; }
   grid(cells) { return Array.from({ length: ROWS }, (_, y) => Array.from(cells.subarray(y * COLS, (y + 1) * COLS), (i) => this.chars[i])); }
   toRows(cells) { return this.grid(cells).map((row) => row.join('').trimEnd()); }
+  point(cells, part) { return Model.prototype.point.call(this, cells, part); }
   next(cells, key, last) {
     const g = this.grid(cells);
     if (key === 'start') return { cells, act: 'open-home', part: null, buttons: [] };

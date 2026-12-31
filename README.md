@@ -47,13 +47,14 @@ so a mistake stays and also makes the screens after it count as wrong. The exam 
 screens also turn up in the lessons. Numbers: `ais/exams.json`.
 
 - **Requests:** it understood 107 of 113 it had never seen.
-- **Whole days** of asking, writing, keeping, opening and deleting, made up at random: after 97 of 100 the files were exactly what they should be. One note lost
-  its place in a line, one got a wrong letter, and one file that should have been deleted stayed. That is about one slip in 9,600 keys.
+- **Whole days** of asking, writing, keeping, opening and deleting, made up at random: after 279 of 300 (93%) the files were exactly what they
+  should be. That is one spoiled day in about 8,000 keys. No file went missing, but in most of those days a letter or a line break was wrong, and in
+  several a piece of a line, once several lines, was lost.
 - **Whole games** by a test player: tic-tac-toe 40 of 40 legal and judged right, mahjong 21 of 24 boards cleared, sudoku 18 of 18 filled in right (with hints).
 
 ## What is code and what is not
 
-`os/system.mjs` is a carrier of about 50 lines. It does not know that there are apps, files or special keys: it gives the AI a key, shows the screen
+`os/system.mjs` is a carrier of about 50 lines. It does not know that there are apps, files, tools or special keys: it gives the AI a key, shows the screen
 it drew, and does the one thing the AI says next. All of this is decided by the AI:
 
 - what every key means, also Enter, Esc, Ctrl-S and backspace at the start of a line
@@ -61,9 +62,22 @@ it drew, and does the one thing the AI says next. All of this is decided by the 
 - when files are listed, read, checked, kept or taken away, which one, and which line gives a file its name
 - which buttons are shown
 
-What is left as code runs the network (`os/model.mjs`, with its heavy part in `os/places.c`), shows the screen and takes your keys (`os/page.mjs`), and holds
-text exactly (`os/storage.mjs`). The storage does what the AI asks, with three safeguards of its own, because the AI can be wrong: a page that
-is not what is in the file is never saved over it, two files never get the same name, and the last 20 files taken away are still in the store.
+The rest is tools that the AI uses, and each of them can be taken out and an AI put in its place. The file tools are in `os/tools.mjs`, one
+function each: list, new, read, check, save, remove, leave, resume. They get plain data, give back keys for the AI to press, and
+remember nothing themselves. The judgements in them are functions of their own too. To swap one: `tools(store, { nameFor: another })`.
+A test does this with every file tool, with stand-ins and not yet with an AI.
+
+What code still decides or does, and what an AI could take over, easiest first:
+
+| Still code | Could an AI do it? |
+|---|---|
+| `hear`: which key press is which key (Ctrl+S, curly quotes) | Yes, with more lessons of the kind it already has. |
+| `nameFor`: a second "list" becomes "list 2" | Yes, if it is shown the names that are taken. |
+| `order`, `outdated`: newest 19 files first, the last 20 removed ones stay | Yes, but a wrong answer hides or loses a file. |
+| the page: letters, colours, the line under the screen | Yes, by an AI that draws pictures instead of letters. That is a much bigger AI. |
+| `sameText`: never save over a file that was drawn wrongly | Better not yet. It is what catches the AI's own mistakes. |
+| the store: holding files exactly | Not without losing letters now and then. |
+| `os/model.mjs`, `os/places.c`: running the AI, and `os/system.mjs`: carrying its wishes to the tools | No. Something has to run the AI. |
 
 ## How it works
 

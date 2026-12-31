@@ -48,10 +48,9 @@
   ]
  },
  "days": {
-  "days": 100,
-  "filesExactlyRight": 97,
-  "screens": 57680,
-  "screensRight": 57174
+  "days": 300,
+  "filesExactlyRight": 279,
+  "keys": 173474
  },
  "wholeGames": {
   "tic-tac-toe": {
