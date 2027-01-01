@@ -13,9 +13,10 @@ your key ──> the AI ──> the next screen ──┐
               └────────────── storage for your files
 ```
 
-Everything goes in and out through the AI. A key goes to it and nowhere else, and a screen comes only from it. Nobody tells it
-which app is open: it sees that on the screen. On the home screen it reads the line you typed, writes under it what it is going to open, and
-then draws that. The storage never touches the screen: a file is typed into the AI to be shown.
+Everything goes in and out through the AI. For every key it answers three things: the next screen, what to do now (wait, press a key
+itself, or have the storage do something with a part of the screen it points at), and which buttons fit. Nobody tells it which app is
+open: it sees that on the screen. On the home screen it reads the line you typed, writes under it what it is going to open, and does that.
+The storage never touches the screen while you write: a file is typed into the AI to be shown.
 
 ## Run it
 
@@ -32,43 +33,59 @@ Ctrl-Q or Esc goes home, and Ctrl-S keeps a note (going home keeps it too). The 
 
 ## What it was taught to be
 
-| It can be | Learned from | Exam: screens drawn exactly right | Before, with one small network each |
-|---|---|---|---|
-| home: takes what you say | lessons made for it | 8,941 of 9,000 (99%) | 9,000 |
-| notes: one page of writing | lessons made for it | 8,998 of 9,000 (99.9%) | 9,000 |
-| files: your kept notes, open and delete | lessons made for it | 8,901 of 9,000 (99%) | 9,000 |
-| tic-tac-toe, against a perfect computer | KOS app | 3,990 of 4,000 (99.8%) | 3,934 |
-| mahjong solitaire | KOS app | 9,517 of 10,000 (95%) | 9,453 |
-| sudoku, one puzzle with hints | KOS app | 8,969 of 10,000 (90%) | 7,400 |
+| It can be | Learned from | Exam: screens and buttons exactly right |
+|---|---|---|
+| home: takes what you say | lessons made for it | 9,060 of 9,060 (100%) |
+| notes: one page of writing | lessons made for it | 8,791 of 9,060 (97%) |
+| files: your kept notes, open and delete | lessons made for it | 8,366 of 9,060 (92%) |
+| tic-tac-toe, against a perfect computer | KOS app | 3,995 of 4,000 (99.9%) |
+| mahjong solitaire | KOS app | 9,948 of 10,000 (99%) |
+| sudoku, one puzzle with hints | KOS app | 9,117 of 10,000 (91%) |
 
-It understood 110 of 113 requests it had never seen.
+All 1,840 characters of a screen have to be right to count (for home, notes and files the buttons too). The AI only ever sees its own drawings,
+so a mistake stays and also makes the screens after it count as wrong. The exam games were not used for teaching, though many of their
+screens also turn up in the lessons. Numbers: `ais/exams.json`.
 
-All 1,840 characters of a screen have to be right to count. In the exam the AI only ever sees its own drawings, so a mistake
-stays and also makes the screens after it count as wrong. The exam games were not used for teaching, though many of their screens
-also turn up in the lessons. Numbers: `ais/exams.json`.
+- **Requests:** it understood 107 of 113 it had never seen.
+- **Whole days** of asking, writing, keeping, opening and deleting, made up at random: after 279 of 300 (93%) the files were exactly what they
+  should be. That is one spoiled day in about 8,000 keys. No file went missing, but in most of those days a letter or a line break was wrong, and in
+  several a piece of a line, once several lines, was lost.
+- **Whole games** by a test player: tic-tac-toe 40 of 40 legal and judged right, mahjong 21 of 24 boards cleared, sudoku 18 of 18 filled in right (with hints).
 
-Played to the end by a test player: tic-tac-toe 40 of 40 games legal and judged right, mahjong 22 of 24 boards cleared, sudoku 14 of
-18 filled in right (with hints). The misses are games where it drew something wrong.
+## What is code and what is not
 
-## What is still code
+`os/system.mjs` is a carrier of about 50 lines. It does not know that there are apps, files, tools or special keys: it gives the AI a key, shows the screen
+it drew, and does the one thing the AI says next. All of this is decided by the AI:
 
-The aim is no code at all, only the AI. These things are still decided by `os/system.mjs`:
+- what every key means, also Enter, Esc, Ctrl-S and backspace at the start of a line
+- which app to open, and that going home keeps your note or your game first
+- when files are listed, read, checked, kept or taken away, which one, and which line gives a file its name
+- which buttons are shown
 
-- which keys mean "go home", "keep this" and "open this", and that a home key keeps your note first
-- that backspace at the start of a line is two steps, and that a full line goes on to the next
-- fetching the file whose name is marked, deleting it after `y`, and giving a file its name
-- checking that a file was drawn right before it can be kept again
-- which buttons are shown (`os/apps.mjs`)
+The rest is tools that the AI uses, and each of them can be taken out and an AI put in its place. The file tools are in `os/tools.mjs`, one
+function each: list, new, read, check, save, remove, leave, resume. They get plain data, give back keys for the AI to press, and
+remember nothing themselves. The judgements in them are functions of their own too. To swap one: `tools(store, { nameFor: another })`.
+A test does this with every file tool, with stand-ins and not yet with an AI.
 
-Running the network, passing keys in, showing the screen and storing exact file text will always need a little code.
+What code still decides or does, and what an AI could take over, easiest first:
+
+| Still code | Could an AI do it? |
+|---|---|
+| `hear`: which key press is which key (Ctrl+S, curly quotes) | Yes, with more lessons of the kind it already has. |
+| `nameFor`: a second "list" becomes "list 2" | Yes, if it is shown the names that are taken. |
+| `order`, `outdated`: newest 19 files first, the last 20 removed ones stay | Yes, but a wrong answer hides or loses a file. |
+| the page: letters, colours, the line under the screen | Yes, by an AI that draws pictures instead of letters. That is a much bigger AI. |
+| `sameText`: never save over a file that was drawn wrongly | Better not yet. It is what catches the AI's own mistakes. |
+| the store: holding files exactly | Not without losing letters now and then. |
+| `os/model.mjs`, `os/places.c`: running the AI, and `os/system.mjs`: carrying its wishes to the tools | No. Something has to run the AI. |
 
 ## How it works
 
-- `os/model.mjs` runs the AI: 9.5 million weights in `ais/ai-os.model`. It sees the screen, the key and the key before. One part reads
-  pieces of words in every row, two wide layers work out what is going on, and one narrow layer then decides for every place on the screen
-  whether it stays, moves in from beside it, is the typed letter, or is a new character.
-- `os/system.mjs` carries things between the AI and the storage (`os/storage.mjs`). `os/page.mjs` is the glass and the keys.
-- `train/` taught it. The running system does not use it.
+The AI has 9.8 million weights, in `ais/ai-os.model`. It sees the screen, the key and the key before. One part reads pieces of words in every
+row, and two wide layers work out what is going on. From that come the act and the buttons, and one narrow layer decides for every place on the screen
+whether it stays, moves in from beside it, is the typed letter, or is a new character. A key takes about 2 thousandths of a second.
+
+`train/` taught it. The running system does not use it.
 
 ## The chat version
 
@@ -82,7 +99,6 @@ How to run and test it: [aios/README.md](aios/README.md). The two do not share c
 - **It remembers only what is on the screen.** An app that keeps something on another page cannot be taught this way yet.
 - **It cannot count or do sums.** In sudoku the count of solved puzzles can be wrong, it does not reliably notice that you finished, and `c` (check my mistakes)
   is written at the bottom of the screen but does nothing.
-- **Long notes open slowly.** Each letter takes about 25 thousandths of a second, so a full page takes about half a minute to be drawn.
 - **There are few puzzles.** Sudoku has one and mahjong has two deals. The hints are remembered, not worked out. The line under
   sudoku also names keys for other puzzles and levels (`n`, `l`); they do nothing yet.
 - **Games can still go wrong.** When a screen looks broken, press Start over.
@@ -109,7 +125,7 @@ node train/lessons.mjs lessons --recordings recordings
 ```
 
 ```bash
-python3 train/teach-model.py lessons ais/ai-os.model --minutes 130
+python3 train/teach-model.py lessons ais/ai-os.model --minutes 240
 ```
 
 ```bash
