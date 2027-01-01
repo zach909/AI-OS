@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { Model } from '../os/model.mjs';
+import { Model, told } from '../os/model.mjs';
 import { Mind, Sight } from '../os/sight.mjs';
 import { System } from '../os/system.mjs';
 import { memoryStore, tools } from '../os/tools.mjs';
@@ -18,7 +18,7 @@ async function boot(map = new Map()) {
 
 test('it reads back every letter it draws, by day and by night', () => {
   for (const dark of [false, true]) for (let shift = 0; shift < 4; shift++) {
-    const cells = Uint8Array.from({ length: sight.cols * sight.screen }, (_, i) => (i * 31 + shift * 13) % model.chars.length), picture = sight.draw(null, cells, model.buttons.map(() => 0), sight.facts({ dark }));
+    const cells = Uint8Array.from({ length: sight.cols * sight.screen }, (_, i) => (i * 31 + shift * 13) % model.chars.length), picture = sight.draw(null, cells, model.buttons.map(() => 0), told({ dark }));
     assert.deepEqual(sight.read(picture).slice(0, cells.length), cells);
   }
 });
@@ -31,8 +31,9 @@ test('a note is written, kept, opened and deleted with only the picture as memor
 });
 
 test('it is told about the device and shows it', async () => {
-  const { os, mind } = await boot(); assert.equal(lines(os.cells).at(-1), 'online      RAM  8 GB     CPU  4 cores    files: this browser');
-  device = { online: false, cores: 16, files: 2 }; const off = mind.again(os.cells); assert.equal(lines(off).at(-1), 'offline                   CPU 16 cores    files: not kept');
+  const { os, mind } = await boot(); assert.equal(lines(os.cells).at(-1), 'online   RAM  8 GB       CPU  4 cores                     files: this browser');
+  const had = device; device = { online: false, wifi: false, cores: 16, cpuBusy: 0.07, ram: 8, ramUsed: 0.95, battery: 0.12, charging: false }; const off = mind.again(os.cells); device = had;
+  assert.deepEqual(lines(off).slice(-2), ['Battery is low: plug it in    RAM is nearly full    Wifi is off', 'offline  RAM  8 GB  95%  CPU 16 cores  7%  battery  12%']);
   assert.deepEqual(mind.toRows(off), os.rows);
 });
 

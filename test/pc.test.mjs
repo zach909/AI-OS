@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { Glass } from '../pc/glass.mjs';
-import { device, facts, folderStore, machineTools, networks, sketch } from '../pc/machine.mjs';
+import { device, facts, folderStore, machineTools, networks } from '../pc/machine.mjs';
 import { Model } from '../os/model.mjs';
 import { Mind, Sight } from '../os/sight.mjs';
 import { System } from '../os/system.mjs';
@@ -25,7 +25,7 @@ async function boot(change = {}) {
 
 test('RAM, CPU and wifi go into the AI, and what is written under them is done', async () => {
   const { os, map, done, looks, press, type, screen, page, files } = await boot();
-  await files(); assert.match(screen(), /> This computer\n[ ·]+Wifi\n[ ·]+Camera\n/);
+  await files(); assert.match(screen(), /> This computer\n[ ·]+Wifi\n/);
   await press('enter'); assert.equal(page(), PAGE); assert.equal(os.open.drawn, true);
   await type(' WiFi off'); await press('ctrl-s'); assert.match(screen(), /Kept\./); assert.deepEqual(done, ['wifi off']);
   await press('ctrl-s', 'ctrl-q'); assert.equal(os.rows[0], 'AI-OS'); assert.deepEqual(done, ['wifi off'], 'only once');
@@ -48,21 +48,29 @@ test('it does nothing it does not know, and says so', async () => {
   }
 });
 
-test('the camera goes into the AI when its page is opened, and a picture can be kept', async () => {
-  const { map, looks, press, type, page, files } = await boot();
-  await files(); assert.equal(looks.length, 0); await press('down', 'down', 'enter');
-  assert.equal(page(), sketch(shot)); assert.equal(looks.length, 1);
-  await press('enter'); await type('A lamp'); await press('ctrl-s');
-  assert.deepEqual([...map.values()].map(({ name, text }) => [name, text]), [['Picture 2', `${sketch(shot)}\nA lamp`]]);
+test('the camera takes one picture when the AI asks for it, and the AI draws it', async () => {
+  const { os, looks, map, press, type, screen } = await boot({ see: (s) => mind.see(s) });
+  await type('open the camera'); assert.equal(looks.length, 0); await press('enter'); assert.equal(os.rows[0], 'Camera'); assert.equal(looks.length, 1);
+  const light = (col, row) => { let sum = 0; for (let y = 0; y < 24; y++) for (let x = 0; x < 12; x++) sum += os.cells[((row * 24 + y) * 960 + col * 12 + x) * 4 + 1]; return sum / 288; };
+  assert.ok(light(40, 11) > light(18, 3) + 60, 'the lamp in the middle is brighter than the corner');
+  await press('enter'); assert.equal(looks.length, 2); await press('escape'); assert.equal(os.rows[0], 'AI-OS'); assert.equal(map.size, 0);
+  const none = await boot({ look: async () => null }); await none.type('open the camera'); await none.press('enter'); assert.match(none.screen(), /I cannot do that here/); assert.match(screen(), /AI-OS/);
 });
 
-test('without a camera it says so', async () => { const { press, page, files } = await boot({ look: async () => null }); await files(); await press('down', 'down', 'enter'); assert.equal(page(), 'No camera found.'); });
+test('asked from home, the AI does it to the computer, and opens its pages', async () => {
+  const { done, page, press, type, screen } = await boot();
+  await type('turn the wifi off'); await press('enter'); assert.deepEqual(done, ['wifi off']); await press('escape');
+  await type('save power'); await press('enter'); assert.match(screen(), /I cannot do that here/); await press('escape');
+  await type('turn off the computer'); await press('enter'); assert.deepEqual(done, ['wifi off']); await press('y'); assert.deepEqual(done, ['wifi off', 'turn off']); await press('escape');
+  await type('how is my computer'); await press('enter'); assert.equal(page(), PAGE); await press('ctrl-q');
+  await type('what wifi is there'); await press('enter'); assert.equal(page(), AIR);
+});
 
 test('the pages cannot be deleted, and notes work as before', async () => {
   const { map, press, type, screen, files } = await boot();
   await type('new note'); await press('enter'); await type('Milk'); await press('ctrl-q');
   assert.equal([...map.values()][0].text, 'Milk');
-  await files(); await press('d', 'y'); await press('ctrl-q'); await files(); assert.match(screen(), /This computer\n[ ·]+Wifi\n[ ·]+Camera\n[ ·]+Milk/); assert.equal(map.size, 1);
+  await files(); await press('d', 'y'); await press('ctrl-q'); await files(); assert.match(screen(), /This computer\n[ ·]+Wifi\n[ ·]+Milk/); assert.equal(map.size, 1);
 });
 
 test('the AI can do things to the computer by name, and is told the computer with every key', async () => {
@@ -70,6 +78,7 @@ test('the AI can do things to the computer by name, and is told the computer wit
   assert.deepEqual([await use['turn-off']({}), await use['cpu-slow']({}), done.length], [{ keys: ['turn-off'] }, { keys: ['none'] }, 1]);
   device(); await new Promise((r) => setTimeout(r, 1100));
   const { online, ram, cores, ramUsed, cpuBusy } = device(); assert.equal(typeof online, 'boolean'); assert.ok(ram > 0 && cores > 0 && ramUsed > 0 && ramUsed < 1 && cpuBusy >= 0 && cpuBusy <= 1);
+  const a = device(), hog = Buffer.alloc(1 << 26, 1); for (let i = 0; i < 3e7; i++) hog[i & 1023]++; assert.deepEqual(device(), a, 'steady while somebody types');
 });
 
 test('files are whole files in a folder', async () => {

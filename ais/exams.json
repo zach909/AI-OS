@@ -1,56 +1,70 @@
 {
  "home": {
   "screens": 9060,
-  "right": 9060,
+  "right": 9009,
   "sessions": 60,
-  "perfect": 60
+  "perfect": 57
  },
  "notes": {
   "screens": 9060,
-  "right": 8756,
+  "right": 8469,
   "sessions": 60,
-  "perfect": 52
+  "perfect": 51
  },
  "files": {
   "screens": 9060,
-  "right": 8719,
+  "right": 8535,
   "sessions": 60,
-  "perfect": 55
+  "perfect": 50
  },
  "tic-tac-toe": {
   "screens": 4000,
-  "right": 3931,
+  "right": 3694,
   "sessions": 40,
-  "perfect": 38
+  "perfect": 29
  },
  "mahjong": {
   "screens": 10000,
-  "right": 9861,
+  "right": 9777,
   "sessions": 40,
-  "perfect": 36
+  "perfect": 34
  },
  "sudoku": {
   "screens": 10000,
-  "right": 9324,
+  "right": 9492,
   "sessions": 40,
-  "perfect": 23
+  "perfect": 29
  },
  "phrases": {
-  "phrases": 113,
-  "right": 107,
+  "phrases": 213,
+  "right": 205,
   "misread": [
    "look for my letter: unsure",
-   "open my last note: notes",
-   "set a timer for ten minutes: notes",
-   "do my taxes: files",
-   "make it louder: notes",
-   "play pac man: tic-tac-toe"
+   "play pacman: see-this-computer",
+   "do my taxes: ask-online",
+   "play pac man: open-tic-tac-toe",
+   "turn off the oven: do-turn-off",
+   "make my computer fast: see-this-computer",
+   "make my battery last: ask-battery",
+   "how much battery do i have: ask-charge"
+  ],
+  "apps": [
+   114,
+   119
+  ],
+  "computer": [
+   52,
+   54
+  ],
+  "answers": [
+   39,
+   40
   ]
  },
  "days": {
   "days": 300,
-  "filesExactlyRight": 291,
-  "keys": 173474,
+  "filesExactlyRight": 283,
+  "keys": 181054,
   "throughThePicture": true
  },
  "wholeGames": {
@@ -70,8 +84,35 @@
  },
  "prose": {
   "pages": 40,
-  "right": 39,
+  "right": 32,
   "keys": 27820,
   "throughThePicture": true
+ },
+ "fresh": {
+  "phrases": 72,
+  "right": 67,
+  "misread": [
+   "shut everything down: unsure",
+   "turn off the laptop: unsure",
+   "do not use much power: do-cpu-fast",
+   "how busy is the chip: unsure",
+   "why is the laptop slow: unsure"
+  ],
+  "apps": [
+   24,
+   24
+  ],
+  "computer": [
+   23,
+   26
+  ],
+  "answers": [
+   20,
+   22
+  ]
+ },
+ "pages": {
+  "pages": 100,
+  "right": 98
  }
 }
