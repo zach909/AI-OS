@@ -9,6 +9,8 @@
  *   new, check, save, remove, leave     the same word back when it is done, `none` when there is nothing to do it with,
  *                                       `bad` when the page is not what is in the file
  *   resume         { screen }: a whole screen that was kept
+ *   turn-off, restart, wifi-on, wifi-off, cpu-fast, cpu-slow     the computer itself; the same word back when it is done, or `none`
+ *   look           have the camera take a picture, for the AI to see with its next key; `picture` when there is one, or `none`
  * What those use in turn, each a judgement that an AI could make instead:
  *   order          which files come first, and how many
  *   nameFor        a name no other file has
@@ -73,6 +75,11 @@ export function tools(store, instead = {}) {
     /** Keep a whole screen under its title, and get it back. */
     async leave({ text, name }) { await store.set(mark(name), { text }); return { keys: ['leave'] }; },
     async resume({ name }) { const was = await store.get(mark(name)); return was?.text ? { screen: was.text } : { keys: ['none'] }; },
+
+    // What only a computer of its own can do (pc/machine.mjs): not here.
+    ...Object.fromEntries(['turn-off', 'restart', 'wifi-on', 'wifi-off', 'cpu-fast', 'cpu-slow'].map((deed) => [deed, async () => ({ keys: ['none'] })])),
+
+    look: async () => ({ keys: ['none'] }),                            // no camera here; os/page.mjs and pc/ have one
 
     order: async ({ files, most }) => [...files].sort((a, b) => b.at - a.at).slice(0, most ?? files.length),
     async nameFor({ want, taken }) {

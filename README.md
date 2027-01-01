@@ -15,7 +15,7 @@ your key ──> the AI ──> the next screen ──┐
 
 Everything goes in and out through the AI. For every key it answers three things: the next screen, what to do now (wait, press a key
 itself, or have the storage do something with a part of the screen it points at), and which buttons fit. Nobody tells it which app is
-open: it sees that on the screen. On the home screen it reads the line you typed, writes under it what it is going to open, and does that.
+open: it sees that on the screen. On the home screen it reads the line you typed, decides what you mean, and does that.
 The storage never touches the screen while you write: a file is typed into the AI to be shown.
 
 ## Run it
@@ -30,6 +30,18 @@ or, without npm, `python3 -m http.server 8080 --bind 127.0.0.1`. Then open http:
 
 On the home screen say what you want: `write a shopping list`, `show my files`, `play noughts and crosses`.
 Ctrl-Q or Esc goes home, and Ctrl-S keeps a note (going home keeps it too). The same keys are buttons in the picture, for mouse and phone.
+
+You can also talk to it about the computer itself. It decides what you mean and what to answer; nothing in the code looks for words.
+
+| You say, in your own words | It does |
+|---|---|
+| `turn off the computer`, `restart` | asks first, and then does it |
+| `turn the wifi off`, `turn on the wifi`, `make it faster`, `save power` | does it |
+| `how full is the battery`, `do i need to charge`, `how full is the memory`, `how busy is the processor`, `how many cores`, `why is it so slow`, `am i online` | answers from the readings |
+| `how is my computer`, `show the wifi networks` | opens that page |
+| `open the camera` | takes one picture and draws what it sees. In a browser, the browser asks you first. No picture is kept |
+
+A browser does not let a page turn off a computer or its wifi, and hides some of the readings. There it says `I cannot do that here.` or `I cannot see that here.`
 
 ## Start a PC with it
 
@@ -92,6 +104,7 @@ screens also turn up in the lessons. Numbers: `ais/exams.json`.
 `os/system.mjs` is a carrier of about 50 lines. It does not know that there are apps, files, tools or special keys: it gives the AI a key, shows the screen
 it drew, and does the one thing the AI says next. All of this is decided by the AI:
 
+- what you mean by the line you typed, what to do about it, and the answer to give from the readings
 - what every key means, also Enter, Esc, Ctrl-S and backspace at the start of a line
 - which app to open, and that going home keeps your note or your game first
 - when files are listed, read, checked, kept or taken away, which one, and which line gives a file its name
@@ -117,14 +130,19 @@ What code still decides or does, and what an AI could take over, easiest first:
 
 ## How it works
 
-The AI has 9.8 million weights, in `ais/ai-os.model`. It sees the screen, the key and the key before. One part reads pieces of words in every
+The AI has 10.3 million weights, in `ais/ai-os.model`. It sees the screen, the key and the key before. One part reads pieces of words in every
 row, and two wide layers work out what is going on. From that come the act and the buttons, and one narrow layer decides for every place on the screen
 whether it stays, moves in from beside it, is the typed letter, or is a new character. Working that out takes about 2 thousandths of a second a key, and drawing and reading the picture about 10 more.
 
-**The picture** is drawn by a second, small part with 1.2 million weights, in `ais/ai-os.sight` (`os/sight.mjs`). It has a hand, an eye and a sense of touch.
+**The picture** is drawn by a second, small part with 1.3 million weights, in `ais/ai-os.sight` (`os/sight.mjs`). It has a hand, an eye and a sense of touch.
 The hand turns what the AI decided into 960 by 792 dots. There is no font and no drawing in the code: the shape of every letter is in the weights. The eye reads the
 picture back, and **that picture is all the AI remembers of the screen**. Touch reads what stands around the place you tap and says which key it means.
-It is also told whether you are online, how much RAM and how many processor cores the browser reports, and if it is dark mode, and draws that too.
+The line at the bottom is drawn by it too, from what it is told of the device: online or not, RAM, processor, battery, wifi, and dark mode.
+
+**The camera** goes into the hand as it is: 288 by 216 greys. Where a picture belongs, the AI puts a sign that means picture, and there the hand lets the camera
+through, in its own colours. No code puts the picture on the screen. It draws what it sees, but it does not know what it is looking at.
+
+**What you say** takes it two or three steps. It reads your line and decides what you mean (`ask-battery`), looks at the readings and decides on an answer (`say-63`), and writes it.
 
 `train/` taught it. The running system does not use it.
 
@@ -135,11 +153,11 @@ How to run and test it: [aios/README.md](aios/README.md). The two do not share c
 
 ## What it cannot do yet
 
-- **It is one AI, but a small one.** It can only be the six things it was taught. It does not make up a new app when you ask for one.
+- **It is one AI, but a small one.** It can only be the things it was taught. It does not make up a new app when you ask for one.
 - **The picture is made of letters.** It draws every dot, but on a grid of 80 by 33 places, and thinks in letters in between. It cannot draw a photo or a new kind of
   picture. An AI that imagines whole screens freely, as Genie does, is far bigger: [NeuralOS](https://arxiv.org/abs/2507.08800), which does this for a small Ubuntu desktop,
   has about 2.5 billion weights (more than 200 times as many), took about 23,000 hours of the fastest graphics cards to teach, and gets fine typing wrong.
-- **No camera yet**, and a browser does not say how busy the processor is or which wifi you are on.
+- **It does not understand what the camera shows**, only draws it: in grey, one picture at a time. A browser does not say how busy the processor is or which wifi you are on.
 - **On a phone the picture is wider than the screen**, so you have to scroll sideways.
 - **It remembers only what is on the screen.** An app that keeps something on another page cannot be taught this way yet.
 - **It cannot count or do sums.** In sudoku the count of solved puzzles can be wrong, it does not reliably notice that you finished, and `c` (check my mistakes)
@@ -170,8 +188,11 @@ node train/lessons.mjs lessons --recordings recordings
 ```
 
 ```bash
-python3 train/teach-model.py lessons ais/ai-os.model --minutes 240
+python3 train/teach-model.py lessons ais/ai-os.model --minutes 240 --quick 4
+python3 train/teach-model.py lessons ais/ai-os.model --minutes 90 --rate 0.0005 --resume ais/ai-os.model.pt
 ```
+
+The second round lets each key go of the readings it does not need. Otherwise the level of the battery can disturb a game.
 
 ```bash
 node train/exam-model.mjs ais/ai-os.model --recordings recordings

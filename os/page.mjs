@@ -33,13 +33,30 @@ async function findStore() {
   return { store: memoryStore(), files: 2 };
 }
 
+let os, mind;
+
 // ── what the AI is told of the device ──
 const night = matchMedia('(prefers-color-scheme: dark)');
-let files;
-const device = () => ({ dark: (document.documentElement.dataset.theme ?? (night.matches ? 'dark' : 'light')) === 'dark', online: navigator.onLine, ram: navigator.deviceMemory && Math.max(1, navigator.deviceMemory), cores: navigator.hardwareConcurrency, files });
+let files, power;                                                     // power: the battery, where the browser tells of it
+const device = () => ({ dark: (document.documentElement.dataset.theme ?? (night.matches ? 'dark' : 'light')) === 'dark', online: navigator.onLine, ram: navigator.deviceMemory && Math.max(1, navigator.deviceMemory), cores: navigator.hardwareConcurrency, files, battery: power?.level, charging: power?.charging });
+navigator.getBattery?.().then((b) => { power = b; for (const e of ['levelchange', 'chargingchange']) b.addEventListener(e, changed); changed(); }).catch(() => {});
+
+// ── the camera ── on only for as long as one picture takes, and only when the AI asks for it
+async function look() {
+  let from;
+  try {
+    from = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+    const film = Object.assign(document.createElement('video'), { srcObject: from, muted: true, playsInline: true });
+    await film.play(); await new Promise((r) => setTimeout(r, 600));                       // the first ones are often dark
+    const width = film.videoWidth, height = film.videoHeight, paper = new OffscreenCanvas(width, height).getContext('2d'); paper.drawImage(film, 0, 0);
+    const { data } = paper.getImageData(0, 0, width, height);
+    mind.see({ width, height, grey: Uint8Array.from({ length: width * height }, (_, i) => data[i * 4] * 0.3 + data[i * 4 + 1] * 0.59 + data[i * 4 + 2] * 0.11) });
+    return { keys: ['picture'] };
+  } catch { return { keys: ['none'] }; } finally { from?.getTracks().forEach((t) => t.stop()); }
+}
 
 // ── the picture ──
-let os, mind, waiting = false;
+let waiting = false;
 function show() {
   if (waiting) return;                                               // many pictures may be drawn between two frames; show the last
   waiting = true;
@@ -84,7 +101,7 @@ try {
   const [found, model, sight] = await Promise.all([findStore(), weights('ai-os.model'), weights('ai-os.sight')]);
   files = found.files; mind = new Mind(new Model(model), new Sight(sight), device);
   glass.width = mind.sight.WIDE; glass.height = mind.sight.HIGH;
-  os = new System({ mind, tools: tools(found.store), show });
+  os = new System({ mind, tools: tools(found.store, { look }), show });
   await os.start();
   said.textContent = ''; glass.focus({ preventScroll: true });
 } catch (e) { said.textContent = `AI-OS could not start: ${e.message}`; }

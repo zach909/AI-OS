@@ -29,6 +29,22 @@ export function unpack(bytes, version) {
   return { head, w: parts, size };
 }
 
+const TOLD = 118;
+/**
+ * What the device says of itself, as numbers for the AI, of { dark, online, ram (GB), cores, files (0 in the person's account, 1 in this browser,
+ * 2 not kept), ramUsed, cpuBusy, battery (0 to 1), charging, wifi }. What is left out is not known.
+ */
+export function told({ dark, online, ram, cores, files, ramUsed, cpuBusy, battery, charging, wifi } = {}) {
+  const t = new Float32Array(TOLD);
+  const number = (at, v, tens = 10) => { if (!(v >= 0)) return; const n = Math.min(tens * 10 - 1, Math.round(v)); t[at] = 1; t[at + 1 + Math.floor(n / 10)] = 1; t[at + 1 + tens + n % 10] = 1; };
+  t[0] = +!!dark;
+  for (const [at, v] of [[1, online], [114, charging], [116, wifi]]) if (v !== undefined) t[v ? at : at + 1] = 1;
+  number(3, ram); number(24, cores);
+  for (const [at, v] of [[48, ramUsed], [70, cpuBusy], [92, battery]]) number(at, Math.min(1, v) * 100, 11);
+  if (files >= 0) t[45 + files] = 1;
+  return t;
+}
+
 export class Model {
   /** From the bytes of ais/ai-os.model. */
   constructor(bytes) {
@@ -111,20 +127,21 @@ export class Model {
   }
 
   /** What is going on: the two wide layers. */
-  think(k, l) {
+  think(k, l, t) {
     const { H, w, saw } = this, a = new Float32Array(H), z = new Float32Array(H);
     for (let j = 0; j < H; j++) a[j] = saw[j] + w.key1[k * H + j] + w.last1[l * H + j];
+    t?.forEach((v, i) => { const x = v * w.heed[k * t.length + i]; if (x) for (let j = 0, q = i * H; j < H; j++, q++) z[j] += x * w.told2[q]; });      // only the readings that matter for this key
     for (let i = 0; i < H; i++) if (a[i] > 0) for (let j = 0, q = i * H, v = a[i]; j < H; j++, q++) z[j] += v * w.mix[q];
     for (let j = 0; j < H; j++) z[j] = Math.max(0, z[j] * (1 + w.turn[k * H + j]) + w.key2[k * H + j] + w.b2[j]);
     return z;
   }
 
-  /** One key: { cells: the next screen, act: what to do next, part: [first row, first column, last row, row of the name], buttons }. */
-  next(cells, key, last = '') {
+  /** One key, and what the device says (told): { cells: the next screen, act: what to do next, part: [first row, first column, last row, row of the name], buttons }. */
+  next(cells, key, last = '', about = null) {
     const { H, L, P, w, m, chars } = this, k = this.keyAt.get(key), l = this.keyAt.get(last) ?? 0, C = chars.length, o = WAYS + C;
     if (k === undefined) return { cells, act: '', part: null, buttons: this.offered ?? [] };      // a key it does not know
     this.look(cells);
-    const typed = key.length === 1 ? this.charAt.get(key) ?? -1 : -1, z = this.think(k, l), out = Uint8Array.from(cells), ask = new Float32Array(P), s = new Float32Array(WAYS);
+    const typed = key.length === 1 ? this.charAt.get(key) ?? -1 : -1, z = this.think(k, l, about), out = Uint8Array.from(cells), ask = new Float32Array(P), s = new Float32Array(WAYS);
     for (let j = 0; j < L; j++) m.all[j] = w.keyn[k * L + j];
     for (let i = 0; i < H; i++) if (z[i] > 0) { for (let j = 0; j < L; j++) m.all[j] += z[i] * w.know[i * L + j]; for (let j = 0; j < P; j++) ask[j] += z[i] * w.ask[i * P + j]; }
     for (let p = 0; p < P; p++) for (let j = 0; j < L; j++) m.tell[p * L + j] = ask[p] * w.tell[p * L + j];

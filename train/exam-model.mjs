@@ -10,7 +10,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Model } from '../os/model.mjs';
+import { Model, told } from '../os/model.mjs';
 import { Mind, Sight } from '../os/sight.mjs';
 import { System } from '../os/system.mjs';
 import { memoryStore, tools } from '../os/tools.mjs';
@@ -20,7 +20,10 @@ import * as teachers from './teachers.mjs';
 const [file, ...rest] = process.argv.slice(2), opt = (k, d) => { const i = rest.indexOf(`--${k}`); return i < 0 ? d : rest[i + 1]; };
 const mind = new Model(new Uint8Array(readFileSync(file))), empty = mind.toCells([]), show = +opt('show', 0), result = {}, { rng, line } = teachers;
 const same = (a, b) => a.every((v, i) => v === b[i]), pick = (r, a) => a[Math.floor(r() * a.length)];
-const through = opt('sight') ? new Mind(mind, new Sight(new Uint8Array(readFileSync(opt('sight'))))) : mind;      // --sight: it only sees the pictures it drew
+// Every part is done on a computer that says something of itself, as real ones do; another one for every session.
+const some = rng(99); let device = teachers.someDevice(some); const bare = mind.next.bind(mind);
+mind.next = (cells, key, last, about = told(device)) => bare(cells, key, last, about);
+const through = opt('sight') ? new Mind(mind, new Sight(new Uint8Array(readFileSync(opt('sight')))), () => device) : mind;      // --sight: it only sees the pictures it drew
 const ask = { 'tic-tac-toe': 'play tic tac toe', mahjong: 'mahjong', sudoku: 'give me a sudoku' };
 let shown = 0;
 function wrong(part, key, was, got, want) {
@@ -31,8 +34,9 @@ function wrong(part, key, was, got, want) {
 const buttons = (os) => os.buttons.map((b) => b.label).join();
 /** Two systems side by side. */
 async function pair(files, means) {
+  device = teachers.someDevice(some);
   const make = (m) => { const map = new Map(files.map((f, i) => [`file-${i}`, { ...f, at: i }])); return { os: new System({ mind: m, tools: tools(memoryStore(map)) }), map }; };
-  const ai = make(through), right = make(new TeacherMind(mind.chars, means));
+  const ai = make(through), right = make(new TeacherMind(mind.chars, means, device));
   await ai.os.start(); await right.os.start();
   return { ai, right, held: ({ map }) => [...map].filter(([id]) => !id.startsWith('removed-')).map(([, v]) => `${v.name}\n${v.text}`).sort().join('\n\n') };
 }
@@ -81,6 +85,17 @@ const parts = {
     }
     return m;
   },
+  /** The pages of a computer of its own, opened by asking for them. */
+  async pages() {
+    const dice = rng(4242), m = { pages: +opt('sessions', 100), right: 0 };
+    for (let i = 0; i < m.pages; i++) {
+      const text = teachers.aboutComputer(dice).trimEnd(), p = await pair([{ name: 'This computer', text }], () => 'this-computer');
+      for (const k of [...'about this computer', 'enter']) await p.ai.os.key(k).catch(() => {});
+      const got = p.ai.os.rows.slice(2, 21).map((r) => r.slice(2).split('▌')[0].trimEnd()).join('\n').trimEnd();
+      if (got === text) m.right++; else if (shown++ < show) console.log(text, '\n---\n', got);
+    }
+    return m;
+  },
   async game(name) {
     // Opened as a person does it, from home. (From a blank screen, which nobody can be on, it can draw a stray mark that then stays.)
     let asked = mind.next(empty, 'open-home', 'start').cells;
@@ -97,19 +112,24 @@ const parts = {
     }
     return m;
   },
-  async phrases() {
-    const { exam } = JSON.parse(readFileSync(new URL('phrases.json', import.meta.url), 'utf8')), m = { phrases: 0, right: 0, misread: [] };
-    const first = Object.fromEntries(Object.keys(exam).filter((a) => a !== 'unsure').map((a) => [mind.toRows(mind.next(empty, `open-${a}`).cells)[0], a]));
+  async phrases(name) {
+    const exam = JSON.parse(readFileSync(new URL('phrases.json', import.meta.url), 'utf8'))[name === 'fresh' ? 'fresh' : 'exam'], m = { phrases: 0, right: 0, misread: [] }, r = rng(5);
+    const named = (app) => (['notes', 'files', 'tic-tac-toe', 'mahjong', 'sudoku', 'unsure'].includes(app) ? 'apps' : app.startsWith('ask-') ? 'answers' : 'computer');
     for (const app in exam) for (const p of exam[app]) {
-      const { ai: { os } } = await pair([]);
-      for (const k of [...p, 'enter']) await os.key(k);
-      const got = os.rows[0] === 'AI-OS' ? 'unsure' : first[os.rows[0]] ?? 'a broken screen';
-      m.phrases++; if (got === app) m.right++; else m.misread.push(`${p}: ${got}`);
+      const device = teachers.someDevice(r), about = told(device), means = teachers.means(app), kind = named(app);      // it has to understand, and to answer from the readings
+      let cells = mind.next(empty, 'open-home', 'start', about).cells, last = '';
+      for (const k of [...p, 'enter']) { cells = mind.next(cells, k, last, about).cells; last = k; }
+      let a = mind.next(cells, 'go', 'enter', about), was = 'go'; const meant = a.act;
+      for (let key = a.act, n = 0; n < 3 && (teachers.MEANT.includes(key) || /^(tell|say)-/.test(key)); n++) { a = mind.next(a.cells, key, was, about); was = key; key = a.act; }
+      const said = mind.toRows(a.cells)[6].trim(), tell = teachers.ANSWERS[means]?.(device);
+      const ok = meant === means && (means.startsWith('open-') || said === teachers.says(tell ?? means, device, means)[0].trim());
+      m.phrases++; (m[kind] ??= [0, 0])[1]++;
+      if (ok) { m.right++; m[kind][0]++; } else m.misread.push(`${p}: ${meant === means ? `says ${said}` : meant}`);
     }
     return m;
   },
 };
-const all = { home: 'own', notes: 'own', files: 'own', days: 'days', ...(opt('text') && { prose: 'prose' }), 'tic-tac-toe': 'game', mahjong: 'game', sudoku: 'game', phrases: 'phrases' };
+const all = { home: 'own', notes: 'own', files: 'own', days: 'days', ...(opt('text') && { prose: 'prose' }), 'tic-tac-toe': 'game', mahjong: 'game', sudoku: 'game', phrases: 'phrases', fresh: 'phrases', pages: 'pages' };
 for (const name of opt('part') ? [opt('part')] : Object.keys(all)) { result[name] = await parts[all[name]](name); console.log(name, JSON.stringify(result[name])); }
 const book = opt('book');                                    // where the results are kept, together with those of the other parts
 if (book) writeFileSync(book, JSON.stringify({ ...(existsSync(book) ? JSON.parse(readFileSync(book, 'utf8')) : {}), ...result }, null, 1) + '\n');
