@@ -1,5 +1,5 @@
-"""Uses AI-OS on a pretend PC the way a person does: starts the disk pc/build.sh made, presses keys, moves the mouse, reads the screen.
-   Needs qemu-system-x86, ovmf and mtools.   python3 pc/try.py [folder of build.sh] [bios | uefi]   (uefi has Secure Boot on)
+"""Uses AI-OS on a pretend PC the way a person does: starts the disk pc/build.sh made, presses keys, moves the mouse. What is on the screen it asks the eye of the AI itself (eye.mjs).
+   Needs qemu-system-x86, ovmf, mtools, python3-pil and node.   python3 pc/try.py [folder of build.sh] [bios | uefi]   (uefi has Secure Boot on)
    LOG=1 writes down what Linux says, in try-*.log.
    USB=1 starts it from a stick instead of a disk, which is much slower to pretend."""
 import json, os, re, shutil, signal, socket, subprocess, sys, time
@@ -8,12 +8,13 @@ here = os.path.dirname(os.path.abspath(__file__))
 work, way = (sys.argv[1:] + [None, None])[:2]
 work, way = work or f'{here}/out', way or 'uefi'
 disk, log, sock, shot = (f'{work}/try-{way}.{x}' for x in ('img', 'log', 'sock', 'ppm'))
-raw = open(f'{work}/root/ai-os/pc/font.bin', 'rb').read(); nl = raw.index(b'\n'); font = json.loads(raw[:nl])
 TIME = float(os.environ.get('SLOW', 1))                               # a pretend PC writes about five letters a second; SLOW=2 waits twice as long
 
 shutil.copyfile(f'{work}/ai-os.img', disk)
 cfg = open(f'{work}/grub.cfg').read().replace('quiet loglevel=3', 'console=ttyS0 console=tty0 loglevel=7 aios.pretend' if os.environ.get('LOG') else 'quiet loglevel=3 aios.pretend')
 subprocess.run(['mcopy', '-o', '-i', f'{disk}@@1M', '-', '::/EFI/ubuntu/grub.cfg'], input=cfg.encode(), check=True)
+
+eye = subprocess.Popen(['node', f'{here}/eye.mjs'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
 class PC:
     def __init__(self):
@@ -39,26 +40,23 @@ class PC:
         with open(shot, 'rb') as f: data = f.read()
         head = re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s', data)
         self.w, self.h = int(head[1]), int(head[2]); return data[head.end():]
-    def rows(self):
-        """The screen, read off its dots."""
-        green = self.picture()[1::3]; w = [x for x in font['widths'] if x * 80 <= self.w and x * 60 <= self.h][-1]; h = 2 * w
-        at = nl + 1 + sum(x * x * 2 * len(font['chars']) for x in font['widths'] if x < w)
-        shade = bytes(int(18 + 212 * v / 255 + 0.5) for v in range(256))      # the green of glass.mjs
-        shapes = {raw[at + i * w * h: at + (i + 1) * w * h].translate(shade): c for i, c in enumerate(font['chars'])}
-        left, top = (self.w - 80 * w) // 2, (self.h - 30 * h) // 2; self.cell, self.left, self.top = w, left, top; out = []
-        for y in range(23):
-            row = ''
-            for x in range(80):
-                first = (top + y * h) * self.w + left + x * w
-                row += shapes.get(b''.join(green[first + j * self.w: first + j * self.w + w] for j in range(h)), '?')
-            out.append(row.rstrip())
-        return out
+    def read(self):
+        """Every line of the AI's picture, buttons too."""
+        self.picture(); eye.stdin.write(shot + '\n'); eye.stdin.flush()
+        return json.loads(eye.stdout.readline())
+    def rows(self): return [r.rstrip() for r in self.read()[:23]]
+    def button(self, label):
+        """Where a button is on the screen."""
+        self.still()
+        for y, row in enumerate(self.read()):
+            if y > 22 and label in row: return (self.w - 960) // 2 + (row.index(label) + 0.5) * 12, (self.h - 792) // 2 + (y + 0.5) * 24
+        raise SystemExit(f'no button {label!r} in\n' + '\n'.join(self.read()))
     def wait(self, what, seconds=240):
         end, rows = time.time() + seconds * TIME, []
         while time.time() < end:
             if self.p.poll() is not None or 'Kernel panic' in open(log, errors='replace').read(): break
             try: rows = self.rows()
-            except (OSError, TypeError, IndexError): rows = []
+            except (OSError, TypeError, ValueError): rows = []
             if re.search(what, '\n'.join(rows)): return '\n'.join(rows)
             time.sleep(1)
         raise SystemExit(f'never saw {what!r}; the screen was\n' + '\n'.join(rows))
@@ -72,7 +70,12 @@ class PC:
         return '\n'.join(was)
     def page(self, n):
         """From home to the n-th file."""
-        self.type('my files'); self.press('ret'); self.wait('^Files'); self.press(*['down'] * n, 'ret'); self.wait('^Notes'); return self.still()
+        self.type('my files'); self.press('ret'); self.wait('^Files'); self.press(*['down'] * n, 'ret'); self.wait('^Notes\n\n  [^▌ ]'); return self.still()
+    def ask_ai(self, words): self.type(words); self.press('ret')
+    def light(self, column):
+        """How bright the camera picture is in the middle of a column."""
+        dots = self.picture(); x, y = (self.w - 960) // 2 + column * 12 + 6, (self.h - 792) // 2 + 12 * 24
+        return sum(dots[((y + i) * self.w + x) * 3] for i in range(24)) / 24
     def home(self): self.press('ctrl-q'); self.wait('Say what you want')
     NAMES = {' ': 'spc', '\n': 'ret', ',': 'comma', '.': 'dot', '-': 'minus', '!': 'shift-1', ':': 'shift-semicolon', "'": 'apostrophe'}
     def press(self, *keys):
@@ -85,9 +88,11 @@ class PC:
     def slide(self, x, y):
         """With the pretend mouse, which only knows how far it moved: like a person, by looking where the arrow is."""
         self.tell('mouse_move 1 1')
-        for _ in range(12):
+        for _ in range(20):
             time.sleep(1)
-            dots = self.picture(); at = next(i for i in range(0, len(dots), 3) if dots[i:i + 3] == b'\0\0\0') // 3
+            dots, line = self.picture(), self.w * 3                     # the arrow's left edge: a line of black dots with white beside it
+            at = next((i // 3 for i in range(0, len(dots) - 9 * line, 3) if dots[i:i + 3] == b'\0\0\0' and dots[i + 2 * line + 3:i + 2 * line + 6] == b'\xff\xff\xff' and all(dots[i + j * line:i + j * line + 3] == b'\0\0\0' for j in range(9))), None)
+            if at is None: self.tell('mouse_move -60 -60'); continue       # in a corner, only partly to be seen
             dx, dy = int(x) - at % self.w, int(y) - at // self.w
             if abs(dx) < 4 and abs(dy) < 4: break
             self.tell(f'mouse_move {max(-200, min(200, dx))} {max(-200, min(200, dy))}')
@@ -112,21 +117,20 @@ try:
     pc.type('write a note'); pc.press('ret'); pc.wait('^Notes')
     pc.type('Hello from a real PC!\nIt has no browser.'); pc.wait('It has no browser.'); pc.press('ctrl-s'); pc.wait('Kept'); step('a note was written and kept')
     if os.environ.get('SHORT') is None:
-        pc.home(); pc.type('show my files'); pc.wait('files▌'); pc.click(pc.left + 1.5 * pc.cell, pc.top + 48 * pc.cell); pc.wait('^Files[\\s\\S]*Hello from a real PC!'); step('the button Go worked by touch')
-        pc.save('files'); pc.slide(pc.left + 11 * pc.cell, pc.top + 48.5 * pc.cell); page = pc.wait('Do:▌'); step('the button Open worked with the mouse'); print(page); pc.save('computer'); step('the computer is in the AI')
+        pc.home(); pc.type('show my files'); pc.wait('files▌'); pc.click(*pc.button('Go')); pc.wait('^Files[\\s\\S]*Hello from a real PC!'); step('the button Go worked by touch')
+        pc.save('files'); pc.slide(*pc.button('Open')); page = pc.wait('Do:▌'); step('the button Open worked with the mouse'); print(page); pc.save('computer'); step('the computer is in the AI')
         assert re.search(r'RAM: \d+ of \d+ MB', page) and re.search('CPU: 3 cores', page) and 'Wifi: on\nCamera: yes' in re.sub('\n +', '\n', page)
         pc.home(); page = pc.page(1); print(page); assert re.search(r'Wifi is on\n\n  Pretend Cafe, \d+%▌', page); step('the wifi around is in the AI')
-        pc.home(); page = pc.page(2); print(page); pc.save('camera'); assert re.search(r'(\n  [icoem]{48}){18}▌', page) and 'not what' not in page; step('the AI drew what the camera saw')
-        pc.home(); pc.page(0); pc.type(' wifi off'); pc.wait('wifi off▌'); pc.press('ctrl-s'); pc.wait('Kept')
-        pc.home(); assert 'Wifi: off▌' in pc.page(1); step('wifi went off when asked')
-        pc.home(); pc.page(0); pc.type(' wifi on'); pc.wait('wifi on▌'); pc.press('ctrl-s'); pc.wait('Kept')
-        pc.home(); assert 'Wifi is on' in pc.page(1); step('and on again')
-        pc.home()
+        pc.home(); pc.ask_ai('open the camera'); pc.wait('^Camera'); pc.still(); pc.save('camera'); assert pc.light(20) > pc.light(58) + 60; step('the camera goes into the AI as a picture, and the AI drew it')
+        pc.press('esc'); pc.wait('Say what you want')
+        for words, answer in (('turn the wifi off', 'The wifi is off now'), ('am i online', 'No, the wifi is off'), ('turn on the wifi', 'The wifi is on now'), ('how many cores', '3 is the number'), ('make it faster', 'I cannot do that here')):
+            pc.ask_ai(words); page = pc.wait(answer); step(f'asked {words!r}, it said {answer!r}')
+            pc.press('esc'); pc.still()
     else: pc.home()
     pc.type('new note'); pc.press('ret'); pc.wait('^Notes'); pc.type('Not kept by hand'); pc.wait('by hand')
     pc.tell('system_powerdown'); pc.off(); step('the power button turned it off')
     pc = PC(); pc.wait('Say what you want'); pc.type('my files'); pc.press('ret'); pc.wait('Hello from a real PC!'); pc.wait('Not kept by hand'); step('both notes were there after starting again')
-    pc.press('ret'); pc.wait('Do:▌'); pc.type(' turn off'); pc.wait('turn off▌'); pc.press('ctrl-s'); pc.off(); step('the AI turned the computer off when asked')
+    pc.home(); pc.ask_ai('turn off the computer'); pc.wait('Turn the computer off\\?'); step('it asked if it should turn the computer off'); pc.press('y'); pc.off(); step('and did')
 finally:
     if pc.p.poll() is None: pc.p.kill()
 print('all good')

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Makes ai-os.img: a disk that starts a PC straight into AI-OS. For Ubuntu 24.04 on x86-64; it needs no root, except to install:
-#   apt install gcc busybox-static iw e2fsprogs mtools dosfstools gdisk zstd kmod cpio grub-common python3-pil fonts-dejavu-core
+#   apt install gcc busybox-static iw e2fsprogs mtools dosfstools gdisk zstd kmod cpio grub-common
 # and node 22. Usage: pc/build.sh [folder to work in]
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd); work=$(mkdir -p "${1:-$here/pc/out}" && cd "${1:-$here/pc/out}" && pwd)
@@ -26,9 +26,7 @@ for p in "$(command -v node)" "$(command -v iw)" "$(command -v e2fsck)" "$(readl
   for l in $(ldd "$p" | grep -o '/[^ ]*'); do mkdir -p "$root$(dirname "$l")"; cp -L "$l" "$root$l"; done
 done
 ln -sf kmod "$root/bin/modprobe"; strip "$root/bin/node"
-cp -r "$here/os" "$here/ais" "$here/package.json" "$root/ai-os/"; cp "$here"/pc/*.mjs "$root/ai-os/pc/"
-chars=$(node -e 'const b=require("fs").readFileSync(process.argv[1]),h=JSON.parse(b.subarray(0,b.indexOf(10)));process.stdout.write([...new Set([...h.chars,...h.buttons.flatMap(([l])=>[...l])])].join(""))' "$here/ais/ai-os.model")
-python3 "$here/pc/font.py" "$root/ai-os/pc/font.bin" "$chars"
+cp -r "$here/os" "$here/ais" "$here/package.json" "$root/ai-os/"; cp "$here"/pc/{main,glass,machine}.mjs "$root/ai-os/pc/"
 install -m 755 "$here/pc/init" "$root/init"
 
 # ── drivers: keys, mice, touch, USB, disks, wifi and cameras, and what those need ──
@@ -63,7 +61,7 @@ insmod all_video
 search --no-floppy --set=root --file /ai-os/vmlinuz
 set gfxmode=auto
 set gfxpayload=keep
-if [ "$grub_platform" = pc ]; then set gfxpayload=auto,1024x768x32,800x600x32; fi
+if [ "$grub_platform" = pc ]; then set gfxpayload=1280x800x32,1280x1024x32,1024x768x32,auto; fi
 linux /ai-os/vmlinuz quiet loglevel=3 vt.global_cursor_default=0 fbcon=nodefer panic=10
 initrd /ai-os/initrd
 boot

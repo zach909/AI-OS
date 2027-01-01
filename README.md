@@ -46,7 +46,7 @@ A browser does not let a page turn off a computer or its wifi, and hides some of
 ## Start a PC with it
 
 AI-OS can also be the only thing on the computer: no browser, and no Windows, macOS or desktop underneath. The PC starts from a USB stick, and the
-first screen you see is the one the AI draws. (The PC version still shows the AI's letters with a font of its own, not yet the picture the AI draws.)
+first screen you see is the one the AI draws. Every dot of it, as in the browser.
 
 ```bash
 pc/build.sh
@@ -56,25 +56,24 @@ makes `pc/out/ai-os.img` (on Ubuntu 24.04; the file says what to install first).
 [balenaEtcher](https://etcher.balena.io) or Rufus. **That erases the stick**, not the computer. Then start the PC from the stick: usually F12, F2 or Esc
 right after switching on. It needs a 64-bit Intel or AMD PC with 2 GB of memory. Take the stick out and the PC is as it was: AI-OS opens no other disk.
 
-Your files are on the stick. Say `show my files`, and before them stand three pages that are the computer itself:
+Your files are on the stick. Say `show my files`, and before them stand two pages that are the computer itself:
 
 | Page | What goes into the AI |
 |---|---|
 | This computer | CPU, RAM, battery, and whether there is wifi and a camera |
 | Wifi | the networks near you and how strong they are |
-| Camera | one picture, taken when you open the page, as 48 by 18 letters from dark `i` to light `m` |
 
 Each is typed into the AI and drawn by it, like a file. At the end of This computer you can write `wifi off`, `wifi on`, `cpu slow`, `cpu fast`,
 `restart` or `turn off` and keep it (Ctrl-S). It is read back off the screen the AI drew, and then done. The power button keeps your note and turns the PC off.
 
 What is under the AI is the Linux kernel, node to run the network, and four small files in `pc/`: `hands.c` (keys, mouse, touch, camera), `glass.mjs`
-(dots on the screen), `machine.mjs` (the three pages and what they can do) and `main.mjs`, which joins them. `os/` and `ais/` are the same as in the browser.
+(puts the AI's picture on the screen), `machine.mjs` (the two pages, the camera, and what can be done to the computer) and `main.mjs`, which joins them. `os/` and `ais/` are the same as in the browser.
 
 What it cannot do on a PC yet:
 
 - It has been tried on pretend PCs (`python3 pc/try.py`), not on a real one yet.
 - It sees wifi but does not join it, and nothing in AI-OS uses the internet.
-- The AI copies what the hardware says and passes on what you write. It does not yet decide anything from it.
+- On a PC the AI can turn the computer off, the wifi off and on, and change its speed, and all readings above are there. Some PCs do not let their speed be changed.
 - The keyboard is read as a US one. There is no sound. Cameras built in without USB inside, as in some new laptops, and Macs with Apple chips do not work.
 
 ## What it was taught to be
