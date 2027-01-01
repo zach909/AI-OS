@@ -13,16 +13,16 @@ export class System {
   }
   start() { return this.key('start'); }
   /** One key. Keys wait for each other, so fast typing stays in order. */
-  key(key) { const done = this.queue.then(() => this.give(key)); this.queue = done.catch(() => {}); return done; }
+  key(key) { const done = this.queue.then(() => { this.steps = 0; return this.give(key); }); this.queue = done.catch(() => {}); return done; }
   get rows() { return this.mind.toRows(this.cells); }
 
   async give(key) {
-    for (let steps = 0; key; steps++) {
-      if (steps > 200) throw new Error('the AI went round in circles');
-      const { cells, act, part, buttons } = this.mind.next(this.cells, key, this.last), still = cells.every((c, i) => c === this.cells[i]);
+    while (key) {
+      if (++this.steps > 5000) throw new Error('the AI went round in circles');
+      const was = this.cells, { cells, act, part, buttons } = this.mind.next(was, key, this.last);
       Object.assign(this, { cells, buttons, last: key });
       this.show(this);
-      if (act === key && still) return;                               // it repeats itself and nothing comes of it
+      if (act === key && cells.every((c, i) => c === was[i])) return;                               // it repeats itself and nothing comes of it
       key = Object.hasOwn(this.tools, act) ? await this.use(act, part) : act;
     }
   }

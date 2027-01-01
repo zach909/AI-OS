@@ -15,22 +15,26 @@ import { PLACES } from './places.mjs';
 export const COLS = 80, ROWS = 23, CELLS = COLS * ROWS;
 const WAYS = 7, KEY = 5, WRITE = 6;
 
+/** The weights in a file: a line of JSON, then every part as 8-bit whole numbers, each row with its own scale. */
+export function unpack(bytes, version) {
+  const nl = bytes.indexOf(10), head = JSON.parse(new TextDecoder().decode(bytes.subarray(0, nl))), view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), parts = {};
+  if (head.version !== version) throw new Error('this model was made by another version');
+  let at = nl + 1, size = 0;
+  for (const { name, shape } of head.parts) {
+    const n = shape.reduce((a, b) => a * b, 1), row = shape.at(-1), rows = n / row, w = parts[name] = new Float32Array(n);
+    if (at + rows * 4 + n > bytes.length) throw new Error(`the model is damaged (${name})`);
+    for (let r = 0; r < rows; r++) { const scale = view.getFloat32(at + r * 4, true); for (let i = r * row; i < (r + 1) * row; i++) w[i] = view.getInt8(at + rows * 4 + i) * scale; }
+    at += rows * 4 + n; size += n;
+  }
+  return { head, w: parts, size };
+}
+
 export class Model {
-  /** From the bytes of ais/ai-os.model: a line of JSON, then the weights as 8-bit whole numbers, each row with its own scale. */
+  /** From the bytes of ais/ai-os.model. */
   constructor(bytes) {
-    const nl = bytes.indexOf(10), head = JSON.parse(new TextDecoder().decode(bytes.subarray(0, nl)));
-    if (head.version !== 3) throw new Error('this model was made by another version');
-    Object.assign(this, { H: head.wide, L: head.narrow, P: head.place, R: head.read, span: head.span, near: head.near, chars: head.chars, keys: head.keys, buttons: head.buttons, cursor: head.cursor });
+    const { head, w, size } = unpack(bytes, 3);
+    Object.assign(this, { w, size, H: head.wide, L: head.narrow, P: head.place, R: head.read, span: head.span, near: head.near, chars: head.chars, keys: head.keys, buttons: head.buttons, cursor: head.cursor });
     this.charAt = new Map(head.chars.map((c, i) => [c, i])); this.keyAt = new Map(head.keys.map((k, i) => [k, i]));
-    this.w = {}; this.size = 0;
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    let at = nl + 1;
-    for (const { name, shape } of head.parts) {
-      const n = shape.reduce((a, b) => a * b, 1), row = shape.at(-1), rows = n / row, w = this.w[name] = new Float32Array(n);
-      if (at + rows * 4 + n > bytes.length) throw new Error(`the model is damaged (${name})`);
-      for (let r = 0; r < rows; r++) { const scale = view.getFloat32(at + r * 4, true); for (let i = r * row; i < (r + 1) * row; i++) w[i] = view.getInt8(at + rows * 4 + i) * scale; }
-      at += rows * 4 + n; this.size += n;
-    }
     this.bits = this.w.see.length / this.H / CELLS;
     this.engine();
     // What was worked out for the last screen: most of a screen stays, and only what changed is looked at again.

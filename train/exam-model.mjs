@@ -1,14 +1,17 @@
 /**
  * The exam of the AI:  node train/exam-model.mjs ais/ai-os.model --recordings DIR [--part notes] [--sessions 60] [--book ais/exams.json]
+ * With --sight ais/ai-os.sight, home, notes, files, days and prose go through the picture it draws.
  * In every part the AI only sees its own drawings. A screen is right when all 1,840 characters are, and the buttons too.
  *   home, notes, files  a person's keys go to two whole systems, one with the AI in it and one with the teacher; their screens are compared
  *   days                the same with everything in one go: asking, writing, keeping, opening, deleting; the storage has to end the same too
+ *   prose               with --text FILE: real writing, typed page by page, kept, opened again and kept once more; the note has to be right
  *   the games           recorded games of the real KOS apps
  *   phrases             requests that were never taught
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Model } from '../os/model.mjs';
+import { Mind, Sight } from '../os/sight.mjs';
 import { System } from '../os/system.mjs';
 import { memoryStore, tools } from '../os/tools.mjs';
 import { TeacherMind } from './teacher-mind.mjs';
@@ -17,6 +20,7 @@ import * as teachers from './teachers.mjs';
 const [file, ...rest] = process.argv.slice(2), opt = (k, d) => { const i = rest.indexOf(`--${k}`); return i < 0 ? d : rest[i + 1]; };
 const mind = new Model(new Uint8Array(readFileSync(file))), empty = mind.toCells([]), show = +opt('show', 0), result = {}, { rng, line } = teachers;
 const same = (a, b) => a.every((v, i) => v === b[i]), pick = (r, a) => a[Math.floor(r() * a.length)];
+const through = opt('sight') ? new Mind(mind, new Sight(new Uint8Array(readFileSync(opt('sight'))))) : mind;      // --sight: it only sees the pictures it drew
 const ask = { 'tic-tac-toe': 'play tic tac toe', mahjong: 'mahjong', sudoku: 'give me a sudoku' };
 let shown = 0;
 function wrong(part, key, was, got, want) {
@@ -28,7 +32,7 @@ const buttons = (os) => os.buttons.map((b) => b.label).join();
 /** Two systems side by side. */
 async function pair(files, means) {
   const make = (m) => { const map = new Map(files.map((f, i) => [`file-${i}`, { ...f, at: i }])); return { os: new System({ mind: m, tools: tools(memoryStore(map)) }), map }; };
-  const ai = make(mind), right = make(new TeacherMind(mind.chars, means));
+  const ai = make(through), right = make(new TeacherMind(mind.chars, means));
   await ai.os.start(); await right.os.start();
   return { ai, right, held: ({ map }) => [...map].filter(([id]) => !id.startsWith('removed-')).map(([, v]) => `${v.name}\n${v.text}`).sort().join('\n\n') };
 }
@@ -67,6 +71,16 @@ const parts = {
     }
     return m;
   },
+  async prose() {
+    const text = readFileSync(opt('text'), 'utf8').replace(/[^ -~\n]/g, '').replace(/[ \n]+/g, ' ').trim(), m = { notes: +opt('sessions', 60), right: 0, keys: 0 };
+    for (let s = 0, at = 0; s < m.notes; s++) {
+      const { ai, right, held } = await pair([], (said) => (said === 'my files' ? 'files' : 'notes')), want = 200 + (s * 97) % 1000, page = text.slice(at, at += want);
+      const all = [...'new note', 'enter', ...page.replace(/([.;]) /g, '$1\n').split('').map((c) => (c === '\n' ? 'enter' : c)), 'ctrl-q', ...'my files', 'enter', 'enter', ...' The end', 'ctrl-q'];
+      for (const k of all) { await right.os.key(k); await ai.os.key(k).catch(() => {}); m.keys++; }
+      if (held(ai) === held(right)) m.right++; else if (show) console.log(`${held(ai)}\n--- should be\n${held(right)}\n`);
+    }
+    return m;
+  },
   async game(name) {
     // Opened as a person does it, from home. (From a blank screen, which nobody can be on, it can draw a stray mark that then stays.)
     let asked = mind.next(empty, 'open-home', 'start').cells;
@@ -95,7 +109,7 @@ const parts = {
     return m;
   },
 };
-const all = { home: 'own', notes: 'own', files: 'own', days: 'days', 'tic-tac-toe': 'game', mahjong: 'game', sudoku: 'game', phrases: 'phrases' };
+const all = { home: 'own', notes: 'own', files: 'own', days: 'days', ...(opt('text') && { prose: 'prose' }), 'tic-tac-toe': 'game', mahjong: 'game', sudoku: 'game', phrases: 'phrases' };
 for (const name of opt('part') ? [opt('part')] : Object.keys(all)) { result[name] = await parts[all[name]](name); console.log(name, JSON.stringify(result[name])); }
 const book = opt('book');                                    // where the results are kept, together with those of the other parts
 if (book) writeFileSync(book, JSON.stringify({ ...(existsSync(book) ? JSON.parse(readFileSync(book, 'utf8')) : {}), ...result }, null, 1) + '\n');
