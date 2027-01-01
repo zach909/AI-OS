@@ -83,9 +83,11 @@ class PC:
     def slide(self, x, y):
         """With the pretend mouse, which only knows how far it moved: like a person, by looking where the arrow is."""
         self.tell('mouse_move 1 1')
-        for _ in range(12):
+        for _ in range(20):
             time.sleep(1)
-            dots = self.picture(); at = next(i for i in range(0, len(dots), 3) if dots[i:i + 3] == b'\0\0\0') // 3
+            dots, line = self.picture(), self.w * 3                     # the arrow's left edge: a line of black dots with white beside it
+            at = next((i // 3 for i in range(0, len(dots) - 9 * line, 3) if dots[i:i + 3] == b'\0\0\0' and dots[i + 2 * line + 3:i + 2 * line + 6] == b'\xff\xff\xff' and all(dots[i + j * line:i + j * line + 3] == b'\0\0\0' for j in range(9))), None)
+            if at is None: self.tell('mouse_move -60 -60'); continue       # in a corner, only partly to be seen
             dx, dy = int(x) - at % self.w, int(y) - at // self.w
             if abs(dx) < 4 and abs(dy) < 4: break
             self.tell(f'mouse_move {max(-200, min(200, dx))} {max(-200, min(200, dy))}')
