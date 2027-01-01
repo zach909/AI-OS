@@ -1,0 +1,93 @@
+/** AI-OS on a computer of its own, without the computer: the pages about the machine, what is done with what is written there, and the files. */
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { test } from 'node:test';
+import { Glass } from '../pc/glass.mjs';
+import { facts, folderStore, machineTools, networks, sketch } from '../pc/machine.mjs';
+import { Model } from '../os/model.mjs';
+import { System } from '../os/system.mjs';
+import { memoryStore } from '../os/tools.mjs';
+
+const mind = new Model(new Uint8Array(readFileSync(new URL('../ais/ai-os.model', import.meta.url))));
+const PAGE = 'This computer\n\nCPU: 4 cores, 23% busy\n  Intel Core i5-8250U CPU 1.60GHz\nRAM: 1532 of 7842 MB in use\nWifi: on\nCamera: yes\nBattery: 81%, charging\nFiles: kept on the AI-OS disk\n\nYou can say wifi on, wifi off, cpu fast,\ncpu slow, restart or turn off.\nDo:';
+const AIR = 'Wifi is on\n\nHomeNet, 90%\nCafe Guest 5G, 58%\nDIRECT-86-HP OfficeJet 38, 30%';
+const shot = { width: 640, height: 480, grey: Uint8Array.from({ length: 640 * 480 }, (_, i) => { const x = i % 640 - 320, y = Math.floor(i / 640) - 240; return Math.max(20, 235 - Math.hypot(x, y) / 1.6); }) };
+
+async function boot(change = {}) {
+  const map = new Map(), done = [], looks = [], deed = (name) => () => { done.push(name); return true; };
+  const tools = machineTools(memoryStore(map), { tell: async () => PAGE, air: async () => AIR, look: async () => { looks.push(1); return shot; }, deeds: { 'wifi off': deed('wifi off'), 'turn off': deed('turn off'), 'cpu slow': () => false }, ...change });
+  const os = new System({ mind, tools }); await os.start();
+  const press = async (...keys) => { for (const k of keys) await os.key(k); }, type = (text) => press(...text);
+  return { os, map, done, looks, press, type, screen: () => os.rows.join('\n'), page: () => os.rows.slice(2, 21).map((r) => r.slice(2).split('▌')[0].trimEnd()).join('\n').trimEnd(), files: async () => { await type('my files'); await press('enter'); } };
+}
+
+test('RAM, CPU and wifi go into the AI, and what is written under them is done', async () => {
+  const { os, map, done, looks, press, type, screen, page, files } = await boot();
+  await files(); assert.match(screen(), /> This computer\n[ ·]+Wifi\n[ ·]+Camera\n/);
+  await press('enter'); assert.equal(page(), PAGE); assert.equal(os.open.drawn, true);
+  await type(' WiFi off'); await press('ctrl-s'); assert.match(screen(), /Kept\./); assert.deepEqual(done, ['wifi off']);
+  await press('ctrl-s', 'ctrl-q'); assert.equal(os.rows[0], 'AI-OS'); assert.deepEqual(done, ['wifi off'], 'only once');
+  await files(); await press('enter'); assert.equal(page(), PAGE, 'the page is read anew');
+  await press('ctrl-q'); assert.deepEqual([map.size, looks.length], [0, 0], 'nothing was written, and the camera was never on');
+});
+
+test('the wifi around goes into the AI', async () => {
+  const { os, press, type, screen, page, files } = await boot();
+  await files(); await press('down', 'enter'); assert.equal(page(), AIR); await type(' wifi off'); await press('ctrl-s'); assert.match(screen(), /not kept/);
+  await press('ctrl-q'); assert.equal(os.rows[0], 'AI-OS');
+});
+
+test('it does nothing it does not know, and says so', async () => {
+  for (const words of [' make tea', ' wifi off now', ' cpu slow']) {
+    const { os, done, press, type, screen, files } = await boot();
+    await files(); await press('enter'); await type(words); await press('ctrl-s');
+    assert.match(screen(), /not kept/, words); assert.deepEqual(done, []);
+    await press('ctrl-q'); await press('ctrl-q'); assert.equal(os.rows[0], 'AI-OS', words);
+  }
+});
+
+test('the camera goes into the AI when its page is opened, and a picture can be kept', async () => {
+  const { map, looks, press, type, page, files } = await boot();
+  await files(); assert.equal(looks.length, 0); await press('down', 'down', 'enter');
+  assert.equal(page(), sketch(shot)); assert.equal(looks.length, 1);
+  await press('enter'); await type('A lamp'); await press('ctrl-s');
+  assert.deepEqual([...map.values()].map(({ name, text }) => [name, text]), [['Picture 2', `${sketch(shot)}\nA lamp`]]);
+});
+
+test('without a camera it says so', async () => { const { press, page, files } = await boot({ look: async () => null }); await files(); await press('down', 'down', 'enter'); assert.equal(page(), 'No camera found.'); });
+
+test('the pages cannot be deleted, and notes work as before', async () => {
+  const { map, press, type, screen, files } = await boot();
+  await type('new note'); await press('enter'); await type('Milk'); await press('ctrl-q');
+  assert.equal([...map.values()][0].text, 'Milk');
+  await files(); await press('d', 'y'); await press('ctrl-q'); await files(); assert.match(screen(), /This computer\n[ ·]+Wifi\n[ ·]+Camera\n[ ·]+Milk/); assert.equal(map.size, 1);
+});
+
+test('files are whole files in a folder', async () => {
+  const folder = `${mkdtempSync(`${tmpdir()}/ai-os-`)}/kept`, store = folderStore(folder);
+  await store.set('file-1', { name: 'a', text: 'b' }); await store.set('file-2', { name: 'c', text: '' }); await store.remove('file-2');
+  writeFileSync(`${folder}/file-3.json.new`, '{"half'); writeFileSync(`${folder}/file-4.json`, '{"torn');
+  assert.deepEqual(await folderStore(folder).all(), [{ id: 'file-1', value: { name: 'a', text: 'b' } }]);
+  assert.equal(await store.get('nothing'), null); await assert.rejects(store.set('../out', {}), /not a file name/); assert.equal(readdirSync(folder).length, 3);
+});
+
+test('wifi names are put in plain letters, each once, strongest first', () => {
+  const net = (signal, name) => `BSS 02:00:00:00:01:00(on wlan0)\n\tsignal: ${signal}.00 dBm\n\tSSID: ${name}\n`;
+  assert.deepEqual(networks(net(-71, 'Cafe') + net(-30, 'Caf\\xc3\\xa9  [5G]*') + net(-55, 'Cafe') + net(-20, '') + net(-20, '~~~')), [{ name: 'Caf 5G', signal: 100 }, { name: 'Cafe', signal: 90 }]);
+});
+
+test('the real facts of this computer fit on a page', async () => { const page = await facts({ where: 'kept on the AI-OS disk' }); assert.match(page, /CPU: \d+ cores, \d+% busy\n.*\nRAM: \d+ of \d+ MB in use\nWifi: /); assert.ok(page.split('\n').length <= 19); assert.ok(page.split('\n').every((l) => l.length < 78)); });
+
+test('the glass draws dots in the colours of the screen, 32 and 16 bits, and finds the button under the mouse', () => {
+  const w = 6, chars = ' ab', font = Buffer.concat([Buffer.from(`${JSON.stringify({ chars, widths: [w] })}\n`), Buffer.alloc(72, 0), Buffer.alloc(72, 255), Buffer.alloc(72, 128)]);
+  for (const [bits, shifts, ink] of [[32, [16, 8, 0], 0xe2e6ee], [16, [11, 5, 0], (226 >> 3) << 11 | (230 >> 2) << 5 | 238 >> 3]]) {
+    const path = `${mkdtempSync(`${tmpdir()}/glass-`)}/fb`, stride = 500 * bits / 8 + 16; writeFileSync(path, '');
+    const glass = new Glass({ width: 500, height: 370, stride, bits, shifts }, font, path);
+    glass.show({ rows: ['a'], buttons: [{ label: '', key: 'type' }, { label: 'b', key: 'go' }] });
+    const at = (x, y) => readFileSync(path).readUIntLE(y * stride + x * bits / 8, bits / 8);
+    assert.equal(at(10, 5), ink); assert.notEqual(at(16, 5), ink);
+    glass.point(glass.buttons[0].x + 3, glass.buttons[0].y + 3); assert.equal(glass.under, 'go'); assert.equal(at(glass.mouse.x, glass.mouse.y), 0);
+    glass.point(12, 7); assert.equal(glass.under, undefined); glass.point(9e9, 9e9); assert.equal(at(12, 7), ink); assert.equal(readFileSync(path).length, stride * 370);
+  }
+});
