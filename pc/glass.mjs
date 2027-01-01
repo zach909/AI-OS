@@ -1,36 +1,53 @@
-/** The glass: puts the characters and buttons the AI chose on the screen of the computer, dot by dot, and says what is under the mouse. */
+/** The glass: puts the picture the AI drew on the screen of the computer as it is, as large as fits, with the mouse arrow on top. It draws nothing else. */
 import { openSync, writeSync } from 'node:fs';
 
-const BACK = [16, 18, 24], INK = [226, 230, 238], KEY = [44, 50, 66], COLS = 80, ROWS = 23, UNDER = 7;
 const ARROW = ['X', 'XX', 'XoX', 'XooX', 'XoooX', 'XooooX', 'XoooooX', 'XooooooX', 'XoooooooX', 'XooooXXXXX', 'XooXooX', 'XoXXooX', 'XX  XooX', 'X   XooX', '     XX'];
 
 export class Glass {
-  /** screen: what `hands` says about it. font: the bytes font.py made. */
-  constructor({ width, height, stride, bits, shifts }, font, path = '/dev/fb0') {
-    const nl = font.indexOf(10), head = JSON.parse(font.subarray(0, nl)), fits = head.widths.filter((w) => w * COLS <= width && w * 2 * (ROWS + UNDER) <= height), w = fits.at(-1) ?? head.widths[0];
-    Object.assign(this, { width, height, stride, bits, shifts, w, h: 2 * w, fd: openSync(path, 'r+'), buttons: [], mouse: null });
+  /** screen: what `hands` says about it. wide, high: the size of the AI's picture. */
+  constructor({ width, height, stride, bits, shifts }, wide, high, path = '/dev/fb0') {
+    const fit = Math.min(width / wide, height / high), scale = fit >= 1 && fit < 1.25 ? 1 : fit;      // a little larger is not worth losing sharp letters for
+    Object.assign(this, { width, height, stride, bits, shifts, wide, high, scale, fd: openSync(path, 'r+'), mouse: null, was: null });
     this.size = bits / 8; this.dots = Buffer.alloc(stride * height);
-    this.left = Math.max(0, (width - w * COLS) >> 1); this.top = Math.max(0, (height - this.h * (ROWS + UNDER)) >> 1);
-    let at = nl + 1;
-    for (const each of head.widths) { if (each === w) break; at += each * each * 2 * [...head.chars].length; }
-    this.shapes = new Map([...head.chars].map((c, i) => [c, font.subarray(at + i * w * w * 2, at + (i + 1) * w * w * 2)]));
-    this.shades = new Map();
-    this.fill(0, 0, width, height, BACK); this.send(0, height);
-    this.rows = []; this.offered = '';
+    this.across = Math.min(width, Math.round(wide * scale)); this.down = Math.min(height, Math.round(high * scale));
+    this.left = (width - this.across) >> 1; this.top = (height - this.down) >> 1;
+    this.columns = this.steps(wide, this.across); this.lines = this.steps(high, this.down);
+  }
+  /** For every dot on the screen: the two dots of the picture it lies between, and how near the second is. */
+  steps(from, to) {
+    return Array.from({ length: to }, (_, i) => { const at = Math.max(0, Math.min(from - 1, (i + 0.5) * from / to - 0.5)), a = Math.floor(at); return [a, Math.min(from - 1, a + 1), at - a]; });
   }
   /** A colour as this screen wants it. */
-  colour([r, g, b]) {
+  colour(r, g, b) {
     const [rs, gs, bs] = this.shifts;
     return this.bits === 16 ? ((r >> 3) << rs) | ((g >> 2) << gs) | ((b >> 3) << bs) : ((r << rs) | (g << gs) | (b << bs)) >>> 0;
   }
-  dot(buffer, x, y, colour) { if (x >= 0 && y >= 0 && x < this.width && y < this.height) buffer.writeUIntLE(colour, y * this.stride + x * this.size, this.size); }
-  fill(x, y, w, h, colour) { const c = this.colour(colour); for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.dot(this.dots, i, j, c); }
-  letter(c, x, y, back) {
-    const shape = this.shapes.get(c), { w, h } = this;
-    if (!shape || c === ' ') return this.fill(x, y, w, h, back);
-    let shades = this.shades.get(back);
-    if (!shades) this.shades.set(back, shades = Uint32Array.from({ length: 256 }, (_, v) => this.colour(back.map((b, i) => Math.round(b + (INK[i] - b) * v / 255)))));
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.dot(this.dots, x + i, y + j, shades[shape[j * w + i]]);
+  put(x, y, colour) { this.dots.writeUIntLE(colour, y * this.stride + x * this.size, this.size); }
+
+  /** A picture of wide by high dots, four bytes each. Only the lines and columns that changed are worked out again. */
+  show(picture) {
+    const { wide, high, left, top, across, down, columns, lines } = this, now = new Uint32Array(picture.buffer, picture.byteOffset, wide * high), was = this.was;
+    let x0 = wide, x1 = -1, y0 = high, y1 = -1;
+    for (let y = 0; y < high; y++) for (let x = 0, i = y * wide; x < wide; x++, i++) if (!was || now[i] !== was[i]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
+    if (x1 < 0) return;
+    if (!was) {                                                       // the rest of the screen gets the colour of the picture's corner
+      const c = this.colour(picture[0], picture[1], picture[2]);
+      for (let y = 0; y < this.height; y++) for (let x = 0; x < this.width; x++) this.put(x, y, c);
+    }
+    this.was = now.slice();
+    let from = this.height, to = 0;
+    for (let j = 0; j < down; j++) {
+      const [a, b, v] = lines[j];
+      if (b < y0 || a > y1) continue;
+      from = Math.min(from, top + j); to = top + j + 1;
+      for (let i = 0; i < across; i++) {
+        const [c, d, u] = columns[i];
+        if (d < x0 || c > x1) continue;
+        const p = (a * wide + c) * 4, q = (a * wide + d) * 4, r = (b * wide + c) * 4, s = (b * wide + d) * 4, mix = (k) => (picture[p + k] * (1 - u) + picture[q + k] * u) * (1 - v) + (picture[r + k] * (1 - u) + picture[s + k] * u) * v + 0.5;
+        this.put(left + i, top + j, this.colour(mix(0), mix(1), mix(2)));
+      }
+    }
+    if (was) this.send(from, to); else this.send(0, this.height);
   }
   /** Lines of dots to the screen, with the mouse arrow on top. */
   send(from, to) {
@@ -38,37 +55,11 @@ export class Glass {
     if (to <= from) return;
     let part = this.dots.subarray(from * this.stride, to * this.stride);
     if (this.mouse && this.mouse.y < to && this.mouse.y + ARROW.length > from) {
-      const black = this.colour([0, 0, 0]), white = this.colour([255, 255, 255]);
+      const black = this.colour(0, 0, 0), white = this.colour(255, 255, 255);
       part = Buffer.from(part);
       ARROW.forEach((line, j) => [...line].forEach((c, i) => { const y = this.mouse.y + j, x = this.mouse.x + i; if (c !== ' ' && y >= from && y < to && x < this.width) part.writeUIntLE(c === 'X' ? black : white, (y - from) * this.stride + x * this.size, this.size); }));
     }
     for (let done = 0; done < part.length;) done += writeSync(this.fd, part, done, part.length - done, from * this.stride + done);
-  }
-
-  /** The screen the AI drew. Only what is different is drawn again. */
-  show({ rows, buttons }) {
-    rows.forEach((row, y) => {
-      const was = this.rows[y] ?? '';
-      if (row === was) return;
-      for (let x = 0; x < COLS; x++) if ((row[x] ?? ' ') !== (was[x] ?? ' ')) this.letter(row[x] ?? ' ', this.left + x * this.w, this.top + y * this.h, BACK);
-      this.send(this.top + y * this.h, this.top + (y + 1) * this.h);
-    });
-    this.rows = rows;
-    const now = JSON.stringify(buttons);
-    if (now === this.offered) return;
-    this.offered = now; this.buttons = [];
-    const top = this.top + ROWS * this.h, { w, h } = this, tall = Math.round(1.5 * h);
-    this.fill(0, top, this.width, UNDER * h, BACK);
-    let x = this.left, y = top + (h >> 1);
-    for (const { label, key } of buttons.filter((b) => b.label)) {
-      const wide = ([...label].length + 2) * w;
-      if (x + wide > this.left + COLS * w) { x = this.left; y += tall + (h >> 1); }
-      this.fill(x, y, wide, tall, KEY);
-      [...label].forEach((c, i) => this.letter(c, x + (i + 1) * w, y + (h >> 2), KEY));
-      this.buttons.push({ x, y, wide, tall, key });
-      x += wide + w;
-    }
-    this.send(top, top + UNDER * h);
   }
   point(x, y) {
     const was = this.mouse;
@@ -76,6 +67,10 @@ export class Glass {
     if (was) this.send(was.y, was.y + ARROW.length);
     this.send(this.mouse.y, this.mouse.y + ARROW.length);
   }
-  /** The key of the button under the mouse, if there is one. */
-  get under() { const m = this.mouse; return m && this.buttons.find((b) => m.x >= b.x && m.x < b.x + b.wide && m.y >= b.y && m.y < b.y + b.tall)?.key; }
+  /** The dot of the AI's picture under the mouse: [x, y], or null beside the picture. */
+  get under() {
+    if (!this.mouse) return null;
+    const x = Math.floor((this.mouse.x - this.left) / this.across * this.wide), y = Math.floor((this.mouse.y - this.top) / this.down * this.high);
+    return x >= 0 && y >= 0 && x < this.wide && y < this.high ? [x, y] : null;
+  }
 }

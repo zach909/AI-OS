@@ -34,7 +34,7 @@ Ctrl-Q or Esc goes home, and Ctrl-S keeps a note (going home keeps it too). The 
 ## Start a PC with it
 
 AI-OS can also be the only thing on the computer: no browser, and no Windows, macOS or desktop underneath. The PC starts from a USB stick, and the
-first screen you see is the one the AI draws. (The PC version still shows the AI's letters with a font of its own, not yet the picture the AI draws.)
+first screen you see is the one the AI draws. Every dot of it, as in the browser.
 
 ```bash
 pc/build.sh
@@ -56,13 +56,14 @@ Each is typed into the AI and drawn by it, like a file. At the end of This compu
 `restart` or `turn off` and keep it (Ctrl-S). It is read back off the screen the AI drew, and then done. The power button keeps your note and turns the PC off.
 
 What is under the AI is the Linux kernel, node to run the network, and four small files in `pc/`: `hands.c` (keys, mouse, touch, camera), `glass.mjs`
-(dots on the screen), `machine.mjs` (the three pages and what they can do) and `main.mjs`, which joins them. `os/` and `ais/` are the same as in the browser.
+(puts the AI's picture on the screen), `machine.mjs` (the three pages and what they can do) and `main.mjs`, which joins them. `os/` and `ais/` are the same as in the browser.
 
 What it cannot do on a PC yet:
 
 - It has been tried on pretend PCs (`python3 pc/try.py`), not on a real one yet.
 - It sees wifi but does not join it, and nothing in AI-OS uses the internet.
-- The AI copies what the hardware says and passes on what you write. It does not yet decide anything from it.
+- The AI copies what the hardware says and passes on what you write. It does not yet decide anything from it. How full the RAM is, how
+  busy the CPU is, the battery and the wifi are handed to it with every key, but it has not been taught to use those.
 - The keyboard is read as a US one. There is no sound. Cameras built in without USB inside, as in some new laptops, and Macs with Apple chips do not work.
 
 ## What it was taught to be
