@@ -80,22 +80,25 @@ What it cannot do on a PC yet:
 
 | It can be | Learned from | Exam: screens and buttons exactly right |
 |---|---|---|
-| home: takes what you say | lessons made for it | 9,060 of 9,060 (100%) |
-| notes: one page of writing | lessons made for it | 8,756 of 9,060 (97%) |
-| files: your kept notes, open and delete | lessons made for it | 8,719 of 9,060 (96%) |
-| tic-tac-toe, against a perfect computer | KOS app | 3,931 of 4,000 (98%) |
-| mahjong solitaire | KOS app | 9,861 of 10,000 (99%) |
-| sudoku, one puzzle with hints | KOS app | 9,324 of 10,000 (93%) |
+| home: takes what you say | lessons made for it | 9,009 of 9,060 (99%) |
+| notes: one page of writing | lessons made for it | 8,469 of 9,060 (93%) |
+| files: your kept notes, open and delete | lessons made for it | 8,535 of 9,060 (94%) |
+| tic-tac-toe, against a perfect computer | KOS app | 3,694 of 4,000 (92%) |
+| mahjong solitaire | KOS app | 9,777 of 10,000 (97%) |
+| sudoku, one puzzle with hints | KOS app | 9,492 of 10,000 (94%) |
 
 All 1,840 characters of a screen have to be right to count (for home, notes and files the buttons too). The AI only ever sees its own drawings,
 so a mistake stays and also makes the screens after it count as wrong. The exam games were not used for teaching, though many of their
 screens also turn up in the lessons. Numbers: `ais/exams.json`.
 
-- **Requests:** it understood 107 of 113 it had never seen.
-- **Whole days** of asking, writing, keeping, opening and deleting, made up at random: after 291 of 300 (97%) the files were exactly what they
+- **Requests:** it understood 205 of 213 kept out of the lessons, and 67 of 72 in a second list written later. When it is wrong
+  it mostly says that it cannot do it, or opens the wrong thing, but "do not use much power" made the computer faster. `turn off` and `restart` always ask first.
+- **Whole days** of asking, writing, keeping, opening and deleting, made up at random: after 283 of 300 (94%) the files were exactly what they
   should be. In the others some letters or a piece of a line were wrong or lost.
-- **Real English:** 39 of 40 pages were typed, kept, opened, added to and kept again without a mistake (`--part prose`, with the text of the GPL).
+- **Real English:** 32 of 40 pages were typed, kept, opened, added to and kept again without a mistake (`--part prose`, with the text of the GPL).
   The lessons are made-up lines, so this is new to it. For these two exams the AI saw only the picture it drew itself.
+- **What the new things cost:** the version before this one only had to learn home, notes, files and games, and got 97% of the days and 39 of the 40 pages right.
+  One more round with mostly notes, and an average of the last rounds, did not bring that back. More weights probably would (a guess).
 - **Whole games** by a test player: tic-tac-toe 40 of 40 legal and judged right, mahjong 23 of 24 boards cleared, sudoku 18 of 18 filled in right (with hints).
 
 ## What is code and what is not
