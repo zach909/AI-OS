@@ -52,7 +52,7 @@ async function start(screen) {
   mind = new Mind(new Model(weights('ai-os.model')), new Sight(weights('ai-os.sight')), told);
   glass = new Glass(screen, mind.sight.WIDE, mind.sight.HIGH);
   const where = files ? 'kept on the AI-OS disk' : 'lost when it is turned off';
-  const tools = machineTools(files ? folderStore(files) : memoryStore(), { tell: () => facts({ where }), deeds: deeds(stop) });
+  const tools = machineTools(files ? folderStore(files) : memoryStore(), { tell: () => facts({ where }), see: (shot) => mind.see(shot), deeds: deeds(stop) });
   const wake = async () => { const next = new System({ mind, tools, show: (s) => glass.show(s.cells) }); await next.start(); os = next; };
   again = wake; await wake();
   const near = () => JSON.stringify(told(), (_, v) => (typeof v === 'number' ? Math.round(v * 10) : v));

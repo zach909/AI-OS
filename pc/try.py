@@ -70,7 +70,12 @@ class PC:
         return '\n'.join(was)
     def page(self, n):
         """From home to the n-th file."""
-        self.type('my files'); self.press('ret'); self.wait('^Files'); self.press(*['down'] * n, 'ret'); self.wait('^Notes'); return self.still()
+        self.type('my files'); self.press('ret'); self.wait('^Files'); self.press(*['down'] * n, 'ret'); self.wait('^Notes\n\n  [^▌ ]'); return self.still()
+    def ask_ai(self, words): self.type(words); self.press('ret')
+    def light(self, column):
+        """How bright the camera picture is in the middle of a column."""
+        dots = self.picture(); x, y = (self.w - 960) // 2 + column * 12 + 6, (self.h - 792) // 2 + 12 * 24
+        return sum(dots[((y + i) * self.w + x) * 3] for i in range(24)) / 24
     def home(self): self.press('ctrl-q'); self.wait('Say what you want')
     NAMES = {' ': 'spc', '\n': 'ret', ',': 'comma', '.': 'dot', '-': 'minus', '!': 'shift-1', ':': 'shift-semicolon', "'": 'apostrophe'}
     def press(self, *keys):
@@ -116,17 +121,16 @@ try:
         pc.save('files'); pc.slide(*pc.button('Open')); page = pc.wait('Do:▌'); step('the button Open worked with the mouse'); print(page); pc.save('computer'); step('the computer is in the AI')
         assert re.search(r'RAM: \d+ of \d+ MB', page) and re.search('CPU: 3 cores', page) and 'Wifi: on\nCamera: yes' in re.sub('\n +', '\n', page)
         pc.home(); page = pc.page(1); print(page); assert re.search(r'Wifi is on\n\n  Pretend Cafe, \d+%▌', page); step('the wifi around is in the AI')
-        pc.home(); page = pc.page(2); print(page); pc.save('camera'); assert re.search(r'(\n  [icoem]{48}){18}▌', page) and 'not what' not in page; step('the AI drew what the camera saw')
-        pc.home(); pc.page(0); pc.type(' wifi off'); pc.wait('wifi off▌'); pc.press('ctrl-s'); pc.wait('Kept')
-        pc.home(); pc.page(1); pc.wait('Wifi: off▌'); step('wifi went off when asked')
-        pc.home(); pc.page(0); pc.type(' wifi on'); pc.wait('wifi on▌'); pc.press('ctrl-s'); pc.wait('Kept')
-        pc.home(); pc.page(1); pc.wait('Wifi is on'); step('and on again')
-        pc.home()
+        pc.home(); pc.ask_ai('open the camera'); pc.wait('^Camera'); pc.still(); pc.save('camera'); assert pc.light(20) > pc.light(58) + 60; step('the camera goes into the AI as a picture, and the AI drew it')
+        pc.press('esc'); pc.wait('Say what you want')
+        for words, answer in (('turn the wifi off', 'The wifi is off now'), ('am i online', 'No, the wifi is off'), ('turn on the wifi', 'The wifi is on now'), ('how many cores', '3 is the number'), ('make it faster', 'I cannot do that here')):
+            pc.ask_ai(words); page = pc.wait(answer); step(f'asked {words!r}, it said {answer!r}')
+            pc.press('esc'); pc.still()
     else: pc.home()
     pc.type('new note'); pc.press('ret'); pc.wait('^Notes'); pc.type('Not kept by hand'); pc.wait('by hand')
     pc.tell('system_powerdown'); pc.off(); step('the power button turned it off')
     pc = PC(); pc.wait('Say what you want'); pc.type('my files'); pc.press('ret'); pc.wait('Hello from a real PC!'); pc.wait('Not kept by hand'); step('both notes were there after starting again')
-    pc.press('ret'); pc.wait('Do:▌'); pc.type(' turn off'); pc.wait('turn off▌'); pc.press('ctrl-s'); pc.off(); step('the AI turned the computer off when asked')
+    pc.home(); pc.ask_ai('turn off the computer'); pc.wait('Turn the computer off\\?'); step('it asked if it should turn the computer off'); pc.press('y'); pc.off(); step('and did')
 finally:
     if pc.p.poll() is None: pc.p.kill()
 print('all good')
