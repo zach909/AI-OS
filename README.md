@@ -20,7 +20,7 @@ The storage never touches the screen while you write: a file is typed into the A
 
 ## Run it
 
-You need Python (only to hand out the files) and a browser. There is nothing to install.
+You need Python (only to hand out the files) and a browser. There is nothing to install. To start a computer with it instead, see the next part.
 
 ```bash
 npm start
@@ -30,6 +30,40 @@ or, without npm, `python3 -m http.server 8080 --bind 127.0.0.1`. Then open http:
 
 On the home screen say what you want: `write a shopping list`, `show my files`, `play noughts and crosses`.
 Ctrl-Q or Esc goes home, and Ctrl-S keeps a note (going home keeps it too). The same keys are buttons in the picture, for mouse and phone.
+
+## Start a PC with it
+
+AI-OS can also be the only thing on the computer: no browser, and no Windows, macOS or desktop underneath. The PC starts from a USB stick, and the
+first screen you see is the one the AI draws. (The PC version still shows the AI's letters with a font of its own, not yet the picture the AI draws.)
+
+```bash
+pc/build.sh
+```
+
+makes `pc/out/ai-os.img` (on Ubuntu 24.04; the file says what to install first). Write it to a USB stick of 1 GB or more with
+[balenaEtcher](https://etcher.balena.io) or Rufus. **That erases the stick**, not the computer. Then start the PC from the stick: usually F12, F2 or Esc
+right after switching on. It needs a 64-bit Intel or AMD PC with 2 GB of memory. Take the stick out and the PC is as it was: AI-OS opens no other disk.
+
+Your files are on the stick. Say `show my files`, and before them stand three pages that are the computer itself:
+
+| Page | What goes into the AI |
+|---|---|
+| This computer | CPU, RAM, battery, and whether there is wifi and a camera |
+| Wifi | the networks near you and how strong they are |
+| Camera | one picture, taken when you open the page, as 48 by 18 letters from dark `i` to light `m` |
+
+Each is typed into the AI and drawn by it, like a file. At the end of This computer you can write `wifi off`, `wifi on`, `cpu slow`, `cpu fast`,
+`restart` or `turn off` and keep it (Ctrl-S). It is read back off the screen the AI drew, and then done. The power button keeps your note and turns the PC off.
+
+What is under the AI is the Linux kernel, node to run the network, and four small files in `pc/`: `hands.c` (keys, mouse, touch, camera), `glass.mjs`
+(dots on the screen), `machine.mjs` (the three pages and what they can do) and `main.mjs`, which joins them. `os/` and `ais/` are the same as in the browser.
+
+What it cannot do on a PC yet:
+
+- It has been tried on pretend PCs (`python3 pc/try.py`), not on a real one yet.
+- It sees wifi but does not join it, and nothing in AI-OS uses the internet.
+- The AI copies what the hardware says and passes on what you write. It does not yet decide anything from it.
+- The keyboard is read as a US one. There is no sound. Cameras built in without USB inside, as in some new laptops, and Macs with Apple chips do not work.
 
 ## What it was taught to be
 
@@ -107,7 +141,6 @@ How to run and test it: [aios/README.md](aios/README.md). The two do not share c
   has about 2.5 billion weights (more than 200 times as many), took about 23,000 hours of the fastest graphics cards to teach, and gets fine typing wrong.
 - **No camera yet**, and a browser does not say how busy the processor is or which wifi you are on.
 - **On a phone the picture is wider than the screen**, so you have to scroll sideways.
-- **It runs in a browser.** It does not start a computer by itself.
 - **It remembers only what is on the screen.** An app that keeps something on another page cannot be taught this way yet.
 - **It cannot count or do sums.** In sudoku the count of solved puzzles can be wrong, it does not reliably notice that you finished, and `c` (check my mistakes)
   is written at the bottom of the screen but does nothing.
