@@ -29,6 +29,14 @@ test('it asks before it turns the computer off or starts it again', async () => 
   const b = await ask('restart'); await b.os.key('y'); assert.deepEqual(b.done, ['restart']);
 });
 
+test('after an answer, what you type is the next thing you ask', async () => {
+  const a = await ask('am i online', { device: { online: true } }); assert.equal(a.says(), 'Yes, you are online.');
+  for (const k of 'turn off the computer') await a.os.key(k);
+  assert.equal(a.os.rows[4].trim(), '> turn off the computer▌'); assert.equal(a.says(), '');
+  await a.os.key('enter'); assert.match(a.says(), /^Turn the computer off\?/); await a.os.key('n'); assert.equal(a.os.rows[4].trim(), '> ▌');
+  for (const k of [...'turn the wifi off', 'enter']) await a.os.key(k); assert.deepEqual(a.done, ['wifi-off']);
+});
+
 test('in a browser it says that it cannot', async () => { const a = await ask('turn the wifi off', { real: false }); assert.equal(a.says(), 'I cannot do that here.'); });
 
 test('it answers from the readings', async () => {

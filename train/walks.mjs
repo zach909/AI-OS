@@ -23,8 +23,9 @@ export async function day(r, chars, tell) {
     let p; do p = phrase(r); while ((!['notes', 'files'].includes(p.app) && (['tic-tac-toe', 'mahjong', 'sudoku'].includes(p.app) || r() > (real && PAGES[p.app] ? 0.5 : 0.05))) || (i === 0 && !had && p.app !== 'notes'));
     wants = p.app; await go(...p.words.slice(0, 60), 'enter');
     if (os.rows[0] === 'AI-OS') {                                       // it answered, asked, or could not
-      if (DEEDS[wants]?.[2]) await go(r() < 0.5 ? 'y' : pick(['n', 'n', 'x']));
-      await go(...(r() < 0.5 ? ['escape'] : Array(62).fill('backspace'))); continue;
+      const then = DEEDS[wants]?.[2] ? (r() < 0.5 ? 'y' : pick(['n', 'n', 'x'])) : ''; if (then) await go(then);
+      if (then === 'x' || r() < 0.5) await go(...(r() < 0.5 ? ['escape'] : Array(62).fill('backspace')));      // and otherwise it types on: that is a new line
+      continue;
     }
     if (os.rows[0] === 'Camera') { await go(...some(3, 'enter'), ...some(2, 'x'), pick(['escape', 'ctrl-q'])); continue; }
     if (wants === 'files') await go(...some(had ? 20 : 5, 'down'), ...some(had ? 9 : 3, 'up'), ...pick([['enter'], ['enter'], ['enter'], ['d', 'y'], ['d', 'y', 'enter'], ['d', 'n', 'enter']]));

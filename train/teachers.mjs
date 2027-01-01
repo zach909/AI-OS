@@ -248,9 +248,11 @@ export const home = {
     if (key === 'picture') return copy(camera.start);
     if (DEEDS[key] || key === 'none') return put(g, SAYS, 2, DEEDS[key]?.[1] ?? CANNOT, 60);
     const deed = asked(g);
-    if (deed && (key === 'y' || key === 'n')) return put(g, SAYS, 2, key === 'y' ? DEEDS[deed][0] : '', 60);
+    if (deed && key === 'y') return put(g, SAYS, 2, DEEDS[deed][0], 60);
     if (!isLetter(key) && key !== 'backspace' && key !== 'enter') return g;
-    put(g, 6, 2, '', 60);
+    if (isLetter(key) && g[SAYS].join('').trim()) put(g, ASK_ROW, ASK_LEFT, CURSOR, W - ASK_LEFT);      // it has answered: what you type now is the next thing you ask
+    put(g, SAYS, 2, '', 60);
+    if (deed && key === 'n') return g;
     const c = g[ASK_ROW].indexOf(CURSOR);
     if (c < 0) return g;
     if (isLetter(key) && c < ASK_LEFT + ASK_WIDE) { g[ASK_ROW][c] = key; g[ASK_ROW][c + 1] = CURSOR; }
