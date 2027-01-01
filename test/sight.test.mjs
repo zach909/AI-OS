@@ -33,7 +33,7 @@ test('a note is written, kept, opened and deleted with only the picture as memor
 test('it is told about the device and shows it', async () => {
   const { os, mind } = await boot(); assert.equal(lines(os.cells).at(-1), 'online   RAM  8 GB       CPU  4 cores                     files: this browser');
   const had = device; device = { online: false, wifi: false, cores: 16, cpuBusy: 0.07, ram: 8, ramUsed: 0.95, battery: 0.12, charging: false }; const off = mind.again(os.cells); device = had;
-  assert.deepEqual(lines(off).slice(-2), ['Battery is low: plug it in    RAM is nearly full    Wifi is off', 'offline  RAM  8 GB  95% CPU 16 cores  7% battery  12%']);
+  assert.deepEqual(lines(off).slice(-2), ['Battery is low: plug it in    RAM is nearly full    Wifi is off', 'offline  RAM  8 GB  95%  CPU 16 cores  7%  battery  12%']);
   assert.deepEqual(mind.toRows(off), os.rows);
 });
 
