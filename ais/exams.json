@@ -7,50 +7,51 @@
  },
  "notes": {
   "screens": 9060,
-  "right": 8791,
+  "right": 8756,
   "sessions": 60,
-  "perfect": 55
+  "perfect": 52
  },
  "files": {
   "screens": 9060,
-  "right": 8366,
+  "right": 8719,
   "sessions": 60,
-  "perfect": 51
+  "perfect": 55
  },
  "tic-tac-toe": {
   "screens": 4000,
-  "right": 3995,
+  "right": 3931,
   "sessions": 40,
   "perfect": 38
  },
  "mahjong": {
   "screens": 10000,
-  "right": 9948,
+  "right": 9861,
   "sessions": 40,
   "perfect": 36
  },
  "sudoku": {
   "screens": 10000,
-  "right": 9117,
+  "right": 9324,
   "sessions": 40,
-  "perfect": 24
+  "perfect": 23
  },
  "phrases": {
   "phrases": 113,
   "right": 107,
   "misread": [
    "look for my letter: unsure",
+   "open my last note: notes",
    "set a timer for ten minutes: notes",
-   "do my taxes: tic-tac-toe",
-   "find me a job: tic-tac-toe",
+   "do my taxes: files",
    "make it louder: notes",
    "play pac man: tic-tac-toe"
   ]
  },
  "days": {
   "days": 300,
-  "filesExactlyRight": 279,
-  "keys": 173474
+  "filesExactlyRight": 291,
+  "keys": 173474,
+  "throughThePicture": true
  },
  "wholeGames": {
   "tic-tac-toe": {
@@ -59,12 +60,18 @@
   },
   "mahjong": {
    "boards": 24,
-   "cleared": 21,
-   "brokenScreen": 3
+   "cleared": 23,
+   "brokenScreen": 1
   },
   "sudoku": {
    "puzzles": 18,
    "filledRight": 18
   }
+ },
+ "prose": {
+  "pages": 40,
+  "right": 39,
+  "keys": 27820,
+  "throughThePicture": true
  }
 }

@@ -1,7 +1,7 @@
 # AI-OS
 
 An operating system that is completely AI. There are no apps in it, and no AI for each app either: one neural network is the
-whole system. It draws every screen, one key at a time, and beside it there is only storage for your files. It works the way a
+whole system. It draws every dot of every screen, one key at a time, and beside it there is only storage for your files. It works the way a
 world model such as Google's Genie does, with text screens in place of video.
 
 ```
@@ -29,12 +29,12 @@ npm start
 or, without npm, `python3 -m http.server 8080 --bind 127.0.0.1`. Then open http://127.0.0.1:8080.
 
 On the home screen say what you want: `write a shopping list`, `show my files`, `play noughts and crosses`.
-Ctrl-Q or Esc goes home, and Ctrl-S keeps a note (going home keeps it too). The same keys are buttons under the screen, for phones.
+Ctrl-Q or Esc goes home, and Ctrl-S keeps a note (going home keeps it too). The same keys are buttons in the picture, for mouse and phone.
 
 ## Start a PC with it
 
 AI-OS can also be the only thing on the computer: no browser, and no Windows, macOS or desktop underneath. The PC starts from a USB stick, and the
-first screen you see is the one the AI draws.
+first screen you see is the one the AI draws. (The PC version still shows the AI's letters with a font of its own, not yet the picture the AI draws.)
 
 ```bash
 pc/build.sh
@@ -70,21 +70,22 @@ What it cannot do on a PC yet:
 | It can be | Learned from | Exam: screens and buttons exactly right |
 |---|---|---|
 | home: takes what you say | lessons made for it | 9,060 of 9,060 (100%) |
-| notes: one page of writing | lessons made for it | 8,791 of 9,060 (97%) |
-| files: your kept notes, open and delete | lessons made for it | 8,366 of 9,060 (92%) |
-| tic-tac-toe, against a perfect computer | KOS app | 3,995 of 4,000 (99.9%) |
-| mahjong solitaire | KOS app | 9,948 of 10,000 (99%) |
-| sudoku, one puzzle with hints | KOS app | 9,117 of 10,000 (91%) |
+| notes: one page of writing | lessons made for it | 8,756 of 9,060 (97%) |
+| files: your kept notes, open and delete | lessons made for it | 8,719 of 9,060 (96%) |
+| tic-tac-toe, against a perfect computer | KOS app | 3,931 of 4,000 (98%) |
+| mahjong solitaire | KOS app | 9,861 of 10,000 (99%) |
+| sudoku, one puzzle with hints | KOS app | 9,324 of 10,000 (93%) |
 
 All 1,840 characters of a screen have to be right to count (for home, notes and files the buttons too). The AI only ever sees its own drawings,
 so a mistake stays and also makes the screens after it count as wrong. The exam games were not used for teaching, though many of their
 screens also turn up in the lessons. Numbers: `ais/exams.json`.
 
 - **Requests:** it understood 107 of 113 it had never seen.
-- **Whole days** of asking, writing, keeping, opening and deleting, made up at random: after 279 of 300 (93%) the files were exactly what they
-  should be. That is one spoiled day in about 8,000 keys. No file went missing, but in most of those days a letter or a line break was wrong, and in
-  several a piece of a line, once several lines, was lost.
-- **Whole games** by a test player: tic-tac-toe 40 of 40 legal and judged right, mahjong 21 of 24 boards cleared, sudoku 18 of 18 filled in right (with hints).
+- **Whole days** of asking, writing, keeping, opening and deleting, made up at random: after 291 of 300 (97%) the files were exactly what they
+  should be. In the others some letters or a piece of a line were wrong or lost.
+- **Real English:** 39 of 40 pages were typed, kept, opened, added to and kept again without a mistake (`--part prose`, with the text of the GPL).
+  The lessons are made-up lines, so this is new to it. For these two exams the AI saw only the picture it drew itself.
+- **Whole games** by a test player: tic-tac-toe 40 of 40 legal and judged right, mahjong 23 of 24 boards cleared, sudoku 18 of 18 filled in right (with hints).
 
 ## What is code and what is not
 
@@ -94,7 +95,8 @@ it drew, and does the one thing the AI says next. All of this is decided by the 
 - what every key means, also Enter, Esc, Ctrl-S and backspace at the start of a line
 - which app to open, and that going home keeps your note or your game first
 - when files are listed, read, checked, kept or taken away, which one, and which line gives a file its name
-- which buttons are shown
+- which buttons are shown, and what a tap on one means
+- every dot of the picture: letters, colours, buttons and the line about the device
 
 The rest is tools that the AI uses, and each of them can be taken out and an AI put in its place. The file tools are in `os/tools.mjs`, one
 function each: list, new, read, check, save, remove, leave, resume. They get plain data, give back keys for the AI to press, and
@@ -108,7 +110,7 @@ What code still decides or does, and what an AI could take over, easiest first:
 | `hear`: which key press is which key (Ctrl+S, curly quotes) | Yes, with more lessons of the kind it already has. |
 | `nameFor`: a second "list" becomes "list 2" | Yes, if it is shown the names that are taken. |
 | `order`, `outdated`: newest 19 files first, the last 20 removed ones stay | Yes, but a wrong answer hides or loses a file. |
-| the page: letters, colours, the line under the screen | Yes, by an AI that draws pictures instead of letters. That is a much bigger AI. |
+| `os/page.mjs`: puts the finished picture on the screen, passes on keys, taps and what the browser says of the device | The drawing is done by the AI now. Something still has to light the dots. |
 | `sameText`: never save over a file that was drawn wrongly | Better not yet. It is what catches the AI's own mistakes. |
 | the store: holding files exactly | Not without losing letters now and then. |
 | `os/model.mjs`, `os/places.c`: running the AI, and `os/system.mjs`: carrying its wishes to the tools | No. Something has to run the AI. |
@@ -117,7 +119,12 @@ What code still decides or does, and what an AI could take over, easiest first:
 
 The AI has 9.8 million weights, in `ais/ai-os.model`. It sees the screen, the key and the key before. One part reads pieces of words in every
 row, and two wide layers work out what is going on. From that come the act and the buttons, and one narrow layer decides for every place on the screen
-whether it stays, moves in from beside it, is the typed letter, or is a new character. A key takes about 2 thousandths of a second.
+whether it stays, moves in from beside it, is the typed letter, or is a new character. Working that out takes about 2 thousandths of a second a key, and drawing and reading the picture about 10 more.
+
+**The picture** is drawn by a second, small part with 1.2 million weights, in `ais/ai-os.sight` (`os/sight.mjs`). It has a hand, an eye and a sense of touch.
+The hand turns what the AI decided into 960 by 792 dots. There is no font and no drawing in the code: the shape of every letter is in the weights. The eye reads the
+picture back, and **that picture is all the AI remembers of the screen**. Touch reads what stands around the place you tap and says which key it means.
+It is also told whether you are online, how much RAM and how many processor cores the browser reports, and if it is dark mode, and draws that too.
 
 `train/` taught it. The running system does not use it.
 
@@ -129,6 +136,11 @@ How to run and test it: [aios/README.md](aios/README.md). The two do not share c
 ## What it cannot do yet
 
 - **It is one AI, but a small one.** It can only be the six things it was taught. It does not make up a new app when you ask for one.
+- **The picture is made of letters.** It draws every dot, but on a grid of 80 by 33 places, and thinks in letters in between. It cannot draw a photo or a new kind of
+  picture. An AI that imagines whole screens freely, as Genie does, is far bigger: [NeuralOS](https://arxiv.org/abs/2507.08800), which does this for a small Ubuntu desktop,
+  has about 2.5 billion weights (more than 200 times as many), took about 23,000 hours of the fastest graphics cards to teach, and gets fine typing wrong.
+- **No camera yet**, and a browser does not say how busy the processor is or which wifi you are on.
+- **On a phone the picture is wider than the screen**, so you have to scroll sideways.
 - **It remembers only what is on the screen.** An app that keeps something on another page cannot be taught this way yet.
 - **It cannot count or do sums.** In sudoku the count of solved puzzles can be wrong, it does not reliably notice that you finished, and `c` (check my mistakes)
   is written at the bottom of the screen but does nothing.
@@ -163,6 +175,13 @@ python3 train/teach-model.py lessons ais/ai-os.model --minutes 240
 
 ```bash
 node train/exam-model.mjs ais/ai-os.model --recordings recordings
+```
+
+The part that draws and sees learns in about 20 minutes, from a font:
+
+```bash
+node train/sight-lessons.mjs ais/ai-os.model > buttons.json
+python3 train/teach-sight.py buttons.json ais/ai-os.sight --minutes 20
 ```
 
 The games are KOS apps. `train/record.py` plays the real app the way a person would, and the AI learns from what it wrote down. The home

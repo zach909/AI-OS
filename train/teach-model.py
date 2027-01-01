@@ -12,6 +12,7 @@ LESSONS is what train/lessons.mjs wrote. Needs PyTorch (only for teaching; the r
 The narrow layer hears what is going on, so one place can follow a different rule in each app. That is what lets one model be them all.
 """
 import argparse
+import copy
 import json
 import math
 import time
@@ -170,7 +171,7 @@ def main():
     kinds, at = {}, 0
     for k, n in head["counts"].items():
         kinds[k] = (at, at + n - 200); at += n                # the last 200 of each kind are only for looking how it goes
-    want = {"notes": 0.24, "files": 0.13, "home": 0.09, "open": 0.05, "go": 0.08, "extra": 0.06, "tic-tac-toe": 0.12, "mahjong": 0.12, "sudoku": 0.13}
+    want = {"walk": 0.32, "notes": 0.11, "files": 0.13, "home": 0.04, "open": 0.04, "go": 0.07, "extra": 0.05, "tic-tac-toe": 0.07, "mahjong": 0.09, "sudoku": 0.08}
     want.update((k, float(v)) for k, v in (x.split("=") for x in a.more))
     names = list(kinds)
     game, none = np.array([k in ("tic-tac-toe", "mahjong", "sudoku") for k in names]), keys.index("none")      # in a game the key before may be anything
@@ -188,6 +189,8 @@ def main():
         t = lambda v: torch.from_numpy(np.asarray(v).astype(np.int64))
         return t(before[ids]), t(nxt[ids]), t(key[ids]), t(last[ids]), t(typed_of[key[ids]]), t(act[ids]), t(part[ids]), t(offer[ids])
 
+    # What is kept is a blend of the last few thousand steps: a slip that only one of them makes does not get through.
+    blend = copy.deepcopy(model)
     began = told = time.time(); n = seen = 0; run = 0.0; end = began + a.minutes * 60
     while time.time() < end:
         done = (time.time() - began) / (end - began)
@@ -200,14 +203,15 @@ def main():
         opt.zero_grad(); loss.backward()
         nn.utils.clip_grad_norm_(model.parameters(), 5.0)
         opt.step(); n += 1; run += loss.item()
+        if n % 5 == 0: torch._foreach_lerp_([p.data for p in blend.parameters()], [p.data for p in model.parameters()], max(0.002, 1 / (n / 5 + 1)))
         if time.time() - told > 60 or time.time() >= end:
             told = time.time(); right = {}
             for name in names:
                 ids = np.arange(kinds[name][1], kinds[name][1] + 200)
                 all_ = get(ids)
-                right[name] = int(sum(right_of(model, *(v[i:i + 25] for v in all_)).sum() for i in range(0, 200, 25)))
+                right[name] = int(sum(right_of(blend, *(v[i:i + 25] for v in all_)).sum() for i in range(0, 200, 25)))
             print(f"{(told - began) / 60:.1f} min, {n * a.batch} lessons, loss {run / max(1, n - seen):.3f}, right of 200:", right, flush=True)
-            torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "keys": keys, "chars": chars}, a.out + ".pt"); save(model, head, a.out); run, seen = 0.0, n
+            torch.save({"model": blend.state_dict(), "opt": opt.state_dict(), "keys": keys, "chars": chars}, a.out + ".pt"); save(blend, head, a.out); run, seen = 0.0, n
     print("done", flush=True)
 
 

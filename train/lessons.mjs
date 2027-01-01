@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import * as teachers from './teachers.mjs';
 import { BUTTONS, GAMES, appAfter, buttonsOf, gameAct, rng } from './teachers.mjs';
 import { phrase } from './phrases.mjs';
+import { day } from './walks.mjs';
 
 const [out, ...rest] = process.argv.slice(2), opt = (k, d) => { const i = rest.indexOf(`--${k}`); return i < 0 ? d : rest[i + 1]; };
 const dir = opt('recordings'), own = +opt('own', 400_000), COLS = 80, ROWS = 23, r = rng(+opt('seed', 11));
@@ -85,6 +86,8 @@ for (let i = 0; i < some.length; i++) {
   lesson('open', pick(some), key, last, starts[name], t ? t.act(t.start, key, last) : gameAct(name, key, last), buttonsOf(name, t?.start));
 }
 for (let i = 0; i < 500; i++) lesson('open', Buffer.alloc(COLS * ROWS), 'start', '', Buffer.alloc(COLS * ROWS), ['open-home'], buttonsOf('home'));
+// ── whole days: the same rules, but the screens are the ones a person meets, plain letters half as often ──
+for (let n = 0; n < +opt('walks', own);) await day(r, chars, (before, key, last, a) => { if (key.length === 1 && !a.act && r() < 0.5) return; n++; lesson('walk', before, key, last, a.cells, [a.act, a.part?.some((v) => v) ? a.part : undefined], BUTTONS.map(([label, k]) => a.buttons.some((b) => b.label === label && b.key === k))); });
 if (chars.length > 255 || keys.length > 255) throw new Error('too many characters or keys for one byte');
 writeFileSync(join(out, 'lessons.json'), JSON.stringify({ chars, keys, counts, buttons: BUTTONS, cursor: teachers.CURSOR }));
 console.log(counts, chars.length, 'characters', keys.length, 'keys');

@@ -35,6 +35,13 @@ export function line(r, max) {
   else while (s.length < max) { const w = pick(r, WORDS); s += (r() < 0.1 ? w.toUpperCase() : w) + ' '; }
   return s.slice(0, max);
 }
+/** Lessons only: now and then a line with wide gaps and rows of signs, as in a table. The exams use line. */
+export function written(r, max) {
+  if (r() > 0.08) return line(r, max);
+  let s = '';
+  while (s.length < max) s += r() < 0.4 ? ' '.repeat(1 + Math.floor(r() * 12)) : r() < 0.5 ? pick(r, [...'-=+*#.:|_~oO@']).repeat(1 + Math.floor(r() * 30)) : pick(r, WORDS);
+  return s.slice(0, max);
+}
 const someLetter = (r) => (r() < 0.6 ? pick(r, [...pick(r, WORDS), ' ']) : pick(r, LETTERS));
 
 // ── notes ── text in rows 2..20, columns 2..77; you write at the end. A dot in the margin marks the next line: a cell sees only a
@@ -67,14 +74,14 @@ export const notes = {
   },
   scene(r) { const x = notes.page(r); bell(x.rows); return x; },
   page(r) {
-    const g = grid(notesStart.map((x) => x.join(''))), wide = PAGE.right - PAGE.left + 1, row = PAGE.top + Math.floor(r() * 19), edge = r();
+    const g = grid(notesStart.map((x) => x.join(''))), wide = PAGE.right - PAGE.left + 1, row = r() < 0.12 ? PAGE.bottom : PAGE.top + Math.floor(r() * 19), edge = r();
     g[2][2] = ' '; g[3][0] = ' ';
     const empty = r() < 0.2 ? 0.95 : 0.15;                                 // some pages are nearly all empty lines
-    for (let y = PAGE.top; y < row; y++) { const x = r(); if (r() > empty) put(g, y, 2, line(r, x > 0.8 ? wide : 1 + Math.floor(r() * wide))); }
+    for (let y = PAGE.top; y < row; y++) { const x = r(); if (r() > empty) put(g, y, 2, written(r, x > 0.8 ? wide : 1 + Math.floor(r() * wide))); }
     const col = edge < 0.2 ? 0 : edge < 0.27 ? 1 + Math.floor(r() * 2) : edge < 0.47 ? wide - 1 - Math.floor(r() * r() * 4) : Math.floor(r() * wide);
-    put(g, row, 2, line(r, col)); g[row][2 + col] = CURSOR; if (row < PAGE.bottom) g[row + 1][0] = NEXT;
+    put(g, row, 2, written(r, col)); g[row][2 + col] = CURSOR; if (row < PAGE.bottom) g[row + 1][0] = NEXT;
     if (r() < 0.1) put(g, 21, 2, pick(r, Object.values(NOTE_SAYS)));
-    const x = r(), last = pick(r, ['', 'a', ' ', 'enter', 'backspace', 'join', 'read']);
+    const x = r(), last = r() < 0.6 ? pick(r, LETTERS) : pick(r, ['', 'enter', 'backspace', 'join', 'slide', 'wrap', 'read', 'save', 'bad', 'none', 'check']);
     if (r() < 0.14) {                                                    // the steps that follow each other when you stop writing
       const [key, was] = pick(r, [['save', 'escape'], ['save', 'ctrl-q'], ['save', 'ctrl-s'], ['bad', 'escape'], ['bad', 'ctrl-q'], ['bad', 'ctrl-s'], ['bad', 'ready'], ['none', 'escape'], ['none', 'ctrl-q'], ['none', 'ctrl-s'], ['none', 'ready'], ['check', 'ready'], ['new', 'open-notes']]);
       return { rows: g, key, last: was };
@@ -88,9 +95,9 @@ export const notes = {
       g[row][2 + col] = ' '; g[row][2 + Math.min(wide - 1, col + gap)] = CURSOR;
       return { rows: g, key: 'slide', last: pick(r, ['join', 'slide']) };
     }
-    if (col === 0) return x < 0.45 ? { rows: g, key: 'enter', last: 'wrap' } : { rows: g, key: x < 0.75 ? pick(r, ['join', 'backspace']) : x < 0.88 || row === PAGE.bottom ? someLetter(r) : 'enter', last };
+    if (col === 0) return x < 0.45 ? { rows: g, key: 'enter', last: 'wrap' } : { rows: g, key: x < 0.75 ? pick(r, ['join', 'backspace']) : x < 0.88 ? someLetter(r) : 'enter', last };
     if (col === wide - 1 && row < PAGE.bottom && x < 0.55) { g[row][PAGE.right] = someLetter(r); return { rows: g, key: 'wrap', last: g[row][PAGE.right] }; }     // a full line goes on by itself
-    return { rows: g, key: x < 0.7 ? someLetter(r) : x < 0.82 && row < PAGE.bottom ? 'enter' : 'backspace', last };
+    return { rows: g, key: x < 0.7 ? someLetter(r) : x < 0.82 ? 'enter' : 'backspace', last };
   },
   act(g, key, last) {
     const [r, c] = find(g, CURSOR) ?? [], written = g.findIndex((row, y) => y >= PAGE.top && y <= PAGE.bottom && row.slice(2, 78).some((ch) => ch !== ' ' && ch !== CURSOR));
@@ -146,7 +153,7 @@ export const files = {
   },
   scene(r) {
     if (r() < 0.06) return { rows: copy(filesStart), ...pick(r, [{ key: 'list', last: 'open-files' }, { key: 'list', last: 'remove' }, { key: 'ready', last: 'list' }, { key: pick(r, LETTERS.slice(1)), last: 'list' }]) };
-    const g = copy(filesStart), last = pick(r, ['', 'up', 'down', 'd', 'a', 'enter', 'list', 'n']), count = Math.floor(r() * (r() < 0.35 ? 3 : 20)), name = () => line(r, 1 + Math.floor(r() * NAME_WIDE)).trim() || 'x';
+    const g = copy(filesStart), last = r() < 0.4 ? pick(r, LETTERS) : pick(r, ['', 'up', 'down', 'd', 'enter', 'list', 'n']), count = Math.floor(r() * (r() < 0.35 ? 3 : 20)), name = () => line(r, 1 + Math.floor(r() * NAME_WIDE)).trim() || 'x';
     g[2][NAME_LEFT] = ' '; g[3][3] = ' ';
     for (let i = 0; i < count; i++) { g[2 + i][2] = DOT; put(g, 2 + i, NAME_LEFT, name()); }
     if (r() < 0.5 && count < 19) {                                     // still being read in
@@ -183,7 +190,7 @@ export const home = {
     return g;
   },
   scene(r) {
-    const g = copy(homeStart), last = pick(r, ['', 'a', 'e', ' ', 'backspace', 'enter', 'open-home', 'open-home']), end = r(), len = end < 0.08 ? 0 : end > 0.86 ? ASK_WIDE - Math.floor(r() * r() * 4) : Math.floor(r() * (r() < 0.5 ? 30 : ASK_WIDE + 1));
+    const g = copy(homeStart), last = r() < 0.6 ? pick(r, LETTERS) : pick(r, ['', 'backspace', 'enter', 'open-home', 'open-home']), end = r(), len = end < 0.08 ? 0 : end > 0.86 ? ASK_WIDE - Math.floor(r() * r() * 4) : Math.floor(r() * (r() < 0.5 ? 30 : ASK_WIDE + 1));
     put(g, ASK_ROW, ASK_LEFT, line(r, len)); g[ASK_ROW][ASK_LEFT + len] = CURSOR;
     if (r() < 0.15) put(g, 6, 2, UNSURE);
     const x = r();
