@@ -65,9 +65,24 @@ export async function camera() {
     return { width, height, grey: new Uint8Array(stdout.subarray(nl + 1)) };
   } catch { return null; }
 }
-/** Plain facts, for an AI that takes them as numbers. */
+const battery = (what) => { const name = list('/sys/class/power_supply').find((n) => /^BAT/.test(n)); return name ? read(`/sys/class/power_supply/${name}/${what}`) : ''; };
+const memory = (what) => Number(new RegExp(`^${what}: +(\\d+)`, 'm').exec(read('/proc/meminfo'))?.[1]);
+let counted = { at: 0, idle: 0, sum: 0 }, load;
+/** What the AI is told with every key, as plain numbers: shares are 0 to 1, and what cannot be read is left out. */
 export function device() {
-  return { online: list('/sys/class/net').some((n) => n !== 'lo' && read(`/sys/class/net/${n}/carrier`) === '1'), ram: Math.round(totalmem() / 2 ** 30), cores: cpus().length };
+  const now = Date.now();
+  if (now - counted.at > 1000) {                                        // how busy the CPU was since the last look
+    const c = read('/proc/stat').split('\n')[0].split(/\s+/).slice(1, 9).map(Number), idle = c[3] + c[4], sum = c.reduce((a, b) => a + b, 0);
+    if (counted.at && sum > counted.sum) load = Math.max(0, Math.min(1, 1 - (idle - counted.idle) / (sum - counted.sum)));
+    counted = { at: now, idle, sum };
+  }
+  const state = radioState(), full = battery('capacity');
+  const all = {
+    online: list('/sys/class/net').some((n) => n !== 'lo' && read(`/sys/class/net/${n}/carrier`) === '1'), ram: Math.round(totalmem() / 2 ** 30), cores: cpus().length,
+    ramUsed: 1 - memory('MemAvailable') / memory('MemTotal'), cpuBusy: load, wifi: state === 'none found' ? undefined : state === 'on',
+    battery: full === '' ? undefined : Number(full) / 100, charging: full === '' ? undefined : battery('status') !== 'Discharging',
+  };
+  return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined && !Number.isNaN(v)));
 }
 
 /** A picture as rows of characters, dark to light. They are letters because the AI was taught to write words: dots and signs in long rows make it lose its place. */
@@ -84,13 +99,13 @@ export function sketch({ width, height, grey }, cols = 48, rows = 18, ramp = 'ic
 }
 
 export async function facts({ where }) {
-  const cpu = await busy(), mb = (n) => Math.round(n / 2 ** 20), power = list('/sys/class/power_supply').find((n) => /^BAT/.test(n)), battery = (what) => read(`/sys/class/power_supply/${power}/${what}`);
+  const cpu = await busy(), mb = (n) => Math.round(n / 2 ** 20), power = battery('capacity');
   return [
     'This computer', '',
     `CPU: ${cpus().length} cores, ${cpu}% busy`, `  ${plain(cpus()[0]?.model ?? 'not known').slice(0, 50).trim()}`,
     `RAM: ${mb(totalmem() - freemem())} of ${mb(totalmem())} MB in use`,
     `Wifi: ${radioState()}`, `Camera: ${list('/dev').some((n) => /^video\d/.test(n)) ? 'yes' : 'none found'}`,
-    ...(power ? [`Battery: ${battery('capacity')}%, ${battery('status').toLowerCase()}`] : []),
+    ...(power ? [`Battery: ${power}%, ${battery('status').toLowerCase()}`] : []),
     `Files: ${where}`, '',
     'You can say wifi on, wifi off, cpu fast,', 'cpu slow, restart or turn off.', 'Do:',
   ].join('\n');
@@ -100,10 +115,10 @@ export async function facts({ where }) {
 const governor = (want) => { const all = list('/sys/devices/system/cpu').filter((n) => /^cpu\d+$/.test(n)).map((n) => `/sys/devices/system/cpu/${n}/cpufreq/scaling_governor`).filter(existsSync); all.forEach((p) => writeFileSync(p, want)); return all.length > 0; };
 const radio = (off) => { switches().forEach((p) => writeFileSync(`${p}/soft`, off)); return switches().length > 0; };
 
-/** What can be done to this computer. Each says whether it was done. stop(what) ends AI-OS. */
+/** What can be done to this computer, by the names the AI calls it. Each says whether it was done. stop(what) ends AI-OS. */
 export const deeds = (stop) => ({
-  'wifi on': () => radio('0'), 'wifi off': () => radio('1'), 'cpu fast': () => governor('performance'), 'cpu slow': () => governor('powersave'),
-  restart: () => { stop('restart'); return true; }, 'turn off': () => { stop('turn off'); return true; },
+  'wifi-on': () => radio('0'), 'wifi-off': () => radio('1'), 'cpu-fast': () => governor('performance'), 'cpu-slow': () => governor('powersave'),
+  restart: () => { stop('restart'); return true; }, 'turn-off': () => { stop('turn off'); return true; },
 });
 
 /** The tools of os/tools.mjs with the computer among the files. Each page is read from the computer at the moment it is opened: the camera is on for no other reason. */
@@ -117,6 +132,7 @@ export function machineTools(store, { tell, air = wifi, look = camera, deeds }) 
     remove: async (id) => { if (!mine(id)) await store.remove(id); },
     all: async () => [...Object.entries(pages).map(([id, value]) => ({ id, value })), ...(await store.all())],
   }), { read: open, save, nameFor } = use;
+  for (const name in deeds) use[name] = async () => ({ keys: [await deeds[name]() ? name : 'none'] });     // the AI can also do them without a page
   use.read = async (asked) => {
     const id = Object.keys(names).find((n) => names[n] === asked.name);
     if (id) pages[id].text = await see[id]();
@@ -130,7 +146,7 @@ export function machineTools(store, { tell, air = wifi, look = camera, deeds }) 
       await store.set(id, { name: await nameFor({ want: 'Picture', taken: [...taken, 'Picture'] }), text, at: Date.now() });
       return { keys: ['save'], open: { id, text, drawn: true } };
     }
-    const asks = page.id === COMPUTER && text.startsWith(page.text) ? text.slice(page.text.length).split('\n').map((l) => l.trim().toLowerCase()).filter(Boolean) : [];
+    const asks = page.id === COMPUTER && text.startsWith(page.text) ? text.slice(page.text.length).split('\n').map((l) => l.trim().toLowerCase().replaceAll(' ', '-')).filter(Boolean) : [];
     if (!asks.length || !asks.every((a) => Object.hasOwn(deeds, a))) return { keys: ['bad'] };
     for (const a of asks) if (!await deeds[a]()) return { keys: ['bad'] };
     return { keys: ['save'], open: { ...page, text } };
